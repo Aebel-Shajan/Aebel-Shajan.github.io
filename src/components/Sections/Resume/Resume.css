@@ -21,18 +21,3 @@
     border: none;
 }
 
-/*
- * The embedded Google Doc has 1-inch (72pt = 96px) page margins baked in,
- * which waste a lot of space on narrow screens. The iframe is cross-origin so
- * we can't restyle it; instead, make it wider/taller than the card and shift
- * it so the card's overflow:hidden crops most of the margin, leaving ~16px.
- */
-@media only screen and (max-width: 1000px) {
-    #resume-embed {
-        --doc-margin-crop: 80px;
-        width: calc(100% + 2 * var(--doc-margin-crop));
-        height: calc(100% + var(--doc-margin-crop));
-        margin-left: calc(-1 * var(--doc-margin-crop));
-        margin-top: calc(-1 * var(--doc-margin-crop));
-    }
-}
