@@ -21,3 +21,17 @@
     border: none;
 }
 
+/*
+ * The embedded Google Doc renders with ~64px of side padding on phones,
+ * which wastes space. The iframe is cross-origin so it can't be restyled;
+ * instead it's widened and shifted left so the card crops part of that
+ * padding, leaving ~16px. Keep the crop below the doc's real padding or
+ * text gets cut off.
+ */
+@media only screen and (max-width: 1000px) {
+    #resume-embed {
+        --doc-margin-crop: 48px;
+        width: calc(100% + 2 * var(--doc-margin-crop));
+        margin-left: calc(-1 * var(--doc-margin-crop));
+    }
+}
