@@ -8,7 +8,30 @@
 #resume-title {
     padding: 2rem;
 
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+
     font-size: larger;
+}
+#resume-download {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 3rem;
+    height: 3rem;
+    flex-shrink: 0;
+
+    border: solid 1px gainsboro;
+    border-radius: 50%;
+    color: inherit;
+    font-size: 1.5rem;
+    transition: background-color 0.2s ease-in-out;
+}
+#resume-download:hover,
+#resume-download:focus-visible {
+    background-color: #f2f2f2;
 }
 #resume-card {
     height: 50rem;
