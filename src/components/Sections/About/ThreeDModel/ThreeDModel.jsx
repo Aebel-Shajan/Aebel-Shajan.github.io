@@ -1,7 +1,7 @@
 // src/components/ThreeDModel.js
-import { Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useLayoutEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { OrbitControls, useGLTF } from '@react-three/drei';
+import { useGLTF } from '@react-three/drei';
 import { Box3, MathUtils, Vector3 } from 'three';
 
 // How far the model bobs up and down, as a fraction of its own height.
@@ -9,13 +9,12 @@ const BOB_AMOUNT = 0.03;
 // Space to leave around the model (1 = touching the edges of the card).
 const FIT_MARGIN = 1.1;
 
-function AnimatedModel({ url, isActive }) {
+function AnimatedModel({ url }) {
     const spinRef = useRef();
     const bobRef = useRef();
     const { scene } = useGLTF(url);
     const camera = useThree((state) => state.camera);
     const size = useThree((state) => state.size);
-    const controls = useThree((state) => state.controls);
 
     // Measure the posed model (precise = include skinning) once it's loaded.
     const { center, dims } = useMemo(() => {
@@ -40,14 +39,10 @@ function AnimatedModel({ url, isActive }) {
         camera.far = distance * 100;
         camera.lookAt(0, 0, 0);
         camera.updateProjectionMatrix();
-        if (controls) {
-            controls.target.set(0, 0, 0);
-            controls.update();
-        }
-    }, [camera, controls, size.width, size.height, dims]);
+    }, [camera, size.width, size.height, dims]);
 
     useFrame((state) => {
-        if (isActive || !spinRef.current || !bobRef.current) return;
+        if (!spinRef.current || !bobRef.current) return;
         // Spin
         spinRef.current.rotation.y += 0.01;
         // Bob, scaled to the model's size
@@ -66,26 +61,15 @@ function AnimatedModel({ url, isActive }) {
 }
 
 const ThreeDModel = ({ modelUrl }) => {
-    const [isActive, setIsActive] = useState(false);
-
     return (
-        <div
-            style={{ width: '100%', height: '100%' }}
-            onMouseOver={() => setIsActive(true)}
-            onMouseOut={() => setIsActive(false)}
-        >
-            <Canvas camera={{ fov: 35 }}>
+        // Purely decorative: pointer-events off so touches/scrolls pass through to the page.
+        <div style={{ width: '100%', height: '100%', pointerEvents: 'none' }}>
+            <Canvas camera={{ fov: 35 }} style={{ pointerEvents: 'none' }}>
                 <ambientLight intensity={3} />
                 <pointLight position={[10, 10, 10]} />
                 <Suspense fallback={null}>
-                    <AnimatedModel url={modelUrl} isActive={isActive} />
+                    <AnimatedModel url={modelUrl} />
                 </Suspense>
-                <OrbitControls
-                    enableRotate={true}
-                    enableZoom={true}
-                    enablePan={false}
-                    makeDefault
-                />
             </Canvas>
         </div>
     );
