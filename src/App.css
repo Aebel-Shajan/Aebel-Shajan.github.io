@@ -25,6 +25,9 @@ html {
 
 #inner-body {
   width: 50rem;
+  /* Keep the page content above the drawing canvas. */
+  position: relative;
+  z-index: 1;
 }
 
 @media only screen and (max-width: 1000px) {

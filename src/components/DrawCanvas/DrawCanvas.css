@@ -1,0 +1,10 @@
+/* Sits behind the whole page and never catches clicks itself;
+   DrawCanvas listens on the window instead. */
+#draw-canvas {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 0;
+    pointer-events: none;
+}
