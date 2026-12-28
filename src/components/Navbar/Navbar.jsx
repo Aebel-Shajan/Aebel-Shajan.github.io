@@ -8,6 +8,7 @@ const Navbar = () => {
             <a className="navlinks" href="#projects">Projects</a>
             <a className="navlinks" href="#resume">Resume</a>
             <a className="navlinks" href="#contact">Contact</a>
+            <a className="navlinks" href="/donut/">Donut</a>
         </Card>
      );
 }
