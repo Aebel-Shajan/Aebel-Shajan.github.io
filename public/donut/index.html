@@ -32,13 +32,13 @@ header button[aria-selected=true]{background:var(--ink);color:var(--bg);font-wei
 #view canvas{position:absolute;inset:0;display:block;touch-action:none}
 #over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
 #over .h{pointer-events:all;cursor:grab;touch-action:none}
-.say{position:absolute;left:20px;top:16px;right:20px;pointer-events:none;text-shadow:0 1px 6px var(--bg)}
+.say{position:absolute;left:0;top:0;right:0;padding:16px 20px 36px;background:linear-gradient(rgba(23,19,26,.88) 45%,rgba(23,19,26,0));pointer-events:none;text-shadow:0 1px 6px var(--bg)}
 #name,#dname{font-size:clamp(24px,3.4vw,38px)}
 #facts,#dfacts{color:var(--soft);margin-top:6px;max-width:60ch}
 #cams{position:absolute;left:16px;bottom:16px;display:flex;gap:8px;flex-wrap:wrap}
 #tip{position:absolute;right:16px;bottom:24px;color:var(--soft);font-size:14px;text-align:right;pointer-events:none;max-width:250px}
 @media(max-width:1100px){#tip{display:none}}
-@media(max-width:860px){#app{display:block;height:auto}#view{height:56vh;min-height:340px;position:sticky;top:0;z-index:2;border-bottom:1px solid var(--line)}.say{left:16px;top:10px}#facts,#dfacts{font-size:14px}}
+@media(max-width:860px){#app{display:block;height:auto}#view{height:56vh;min-height:340px;position:sticky;top:0;z-index:2;border-bottom:1px solid var(--line)}.say{padding:10px 16px 28px}#facts,#dfacts{font-size:14px}}
 </style>
 <div id="app">
 <main id="view">
@@ -401,7 +401,7 @@ const phys=(s=S)=>({a:s.a,u:s.u*D,v:s.v*D,h:s.h,vr:s.vr,vt:s.vt,vu:s.vu});
 const view=$('view'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.05,6000);
 const gl=new THREE.WebGLRenderer({antialias:true});gl.setPixelRatio(Math.min(devicePixelRatio,2));gl.setClearColor('#17131a');view.prepend(gl.domElement);
 cam.up.set(0,0,1);cam.position.set(9,-19,13);
-const orb=new THREE.OrbitControls(cam,gl.domElement);orb.enablePan=false;orb.minDistance=4;orb.maxDistance=1500;
+const orb=new THREE.OrbitControls(cam,gl.domElement);orb.enablePan=false;orb.minDistance=.8;orb.maxDistance=1500;
 scene.add(new THREE.HemisphereLight('#fff2ea','#6a4660',.75));
 const sun=new THREE.DirectionalLight('#fff4e0',.75);sun.position.set(12,-14,20);scene.add(sun);
 {const p=[];for(let i=0;i<900;i++){const v=new THREE.Vector3().setFromSphericalCoords(1,Math.acos(2*Math.random()-1),6.283*Math.random()).multiplyScalar(3000);p.push(v.x,v.y,v.z)}
@@ -426,7 +426,34 @@ const m1=mat({linewidth:2.4}),m2=mat({linewidth:1.6,transparent:true,opacity:.22
 const l1=new THREE.Line2(new THREE.LineGeometry(),m1),l2=new THREE.Line2(l1.geometry,m2);l1.frustumCulled=l2.frustumCulled=false;l2.renderOrder=2;scene.add(l1,l2);
 let W=1,H=1,queued=0;
 const paint=()=>{if(!queued){queued=1;requestAnimationFrame(()=>{queued=0;gl.render(scene,cam);mode==='day'?dayOver():overlay()})}};
-orb.addEventListener('change',paint);
+// Keep the camera out of the ground: undo any move that would take it inside
+const camAlt=p=>Math.hypot(Math.hypot(p.x,p.y)-P.R,p.z)-builtA,safeC=cam.position.clone(),safeT=orb.target.clone();
+const hold=()=>{if(builtA&&camAlt(cam.position)<.5){cam.position.copy(safeC);orb.target.copy(safeT);cam.lookAt(orb.target)}else{safeC.copy(cam.position);safeT.copy(orb.target)}};
+orb.addEventListener('change',()=>{hold();paint()});
+// Zoom toward the ground under the pointer, or the nearest part of the ring when it's over empty
+// space, so the planet never leaves the frame. Zooming out drifts back to the planet's centre.
+orb.enableZoom=false;
+function zoomBy(f,cx,cy){
+ const b=view.getBoundingClientRect(),X=cx-b.left,Y=cy-b.top,ray=new THREE.Raycaster();
+ const away=cam.position.distanceTo(orb.target);let at=orb.target.clone();
+ if(f<1){
+  cam.updateMatrixWorld();ray.setFromCamera(new THREE.Vector2(X/W*2-1,1-Y/H*2),cam);const hit=ray.intersectObject(planet)[0];
+  if(hit)at=hit.point;else{let best=1e9;for(let i=0;i<72;i++){const w=i*5*D,p=[P.R*Math.cos(w),P.R*Math.sin(w),0],q=proj(p);if(q[2]>1)continue;
+   const d=Math.hypot(q[0]-X,q[1]-Y)+(q[0]<0||q[0]>W||q[1]<0||q[1]>H?1e4:0);if(d<best){best=d;at=new THREE.Vector3(...p)}}}
+  const near=Math.max(3,2.2*builtA)+(hit?0:builtA),gap=cam.position.distanceTo(at);if(gap<=near)return;f=Math.max(f,near/gap);
+ }else f=Math.min(f,Math.max(1,orb.maxDistance/away));
+ const c=cam.position.clone().sub(at).multiplyScalar(f).add(at),t=orb.target.clone().sub(at).multiplyScalar(f).add(at);
+ if(f>1){const k=t.clone().multiplyScalar(1/(f*f)-1);t.add(k);c.add(k)}
+ if(camAlt(c)<.6){if(f<1)return;c.sub(t).multiplyScalar(1.3).add(t)}
+ cam.position.copy(c);orb.target.copy(t);orb.update();paint();
+}
+// Caught on the whole view, so a scroll or pinch over a handle or button doesn't move the page.
+view.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();
+ const dy=clamp(e.deltaY*(e.deltaMode===1?30:e.deltaMode===2?300:1),-120,120);zoomBy(Math.exp(dy*(e.ctrlKey?.01:.0015)),e.clientX,e.clientY)},{passive:false,capture:true});
+{const f=new Map();let gap=0;const two=()=>{const[a,b]=[...f.values()];return[Math.hypot(a[0]-b[0],a[1]-b[1]),(a[0]+b[0])/2,(a[1]+b[1])/2]},c=gl.domElement;
+ c.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'){f.set(e.pointerId,[e.clientX,e.clientY]);if(f.size===2)gap=two()[0]}});
+ c.addEventListener('pointermove',e=>{if(!f.has(e.pointerId))return;f.set(e.pointerId,[e.clientX,e.clientY]);if(f.size===2){const[g,x,y]=two();if(g>5&&gap>5)zoomBy(clamp(gap/g,.7,1.4),x,y);gap=g}});
+ for(const n of['pointerup','pointercancel'])addEventListener(n,e=>f.delete(e.pointerId))}
 
 /* ---------- handles ---------- */
 const proj=p=>{const v=new THREE.Vector3(...p).project(cam);return[(v.x+1)*W/2,(1-v.y)*H/2,v.z]};
@@ -434,17 +461,18 @@ const add=(p,d,k)=>p.map((x,i)=>x+d[i]*k);
 let crashAt=null,drag=null;
 function overlay(){
  const s=P.start(phys()),p=s.slice(0,3),vel=s.slice(3),f=P.frame(S.u*D,S.v*D),o=proj(p),dist=cam.position.distanceTo(new THREE.Vector3(...p)),L=dist*.115;
- const g=proj(add(p,f.up,-S.h)),e=proj(add(p,vel,dist*.035));let q='';
+ const g=proj(add(p,f.up,-S.h)),e=proj(add(p,vel,dist*.035));let q='';const back=t=>t[2]>1;
+ if(back(o)){$('over').innerHTML='';return}
  const ln=(a,b,c,w,x='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${w}" ${x}/>`;
- q+=ln(o,g,'#fbf3ee',1.5,'stroke-dasharray="3 4" opacity=".8"');
- const hs=[];AX.forEach(([k,n,c])=>[1,-1].forEach(d=>{const t=proj(add(p,f[n],L*d));hs.push({k,c,d,t})}));
+ if(!back(g))q+=ln(o,g,'#fbf3ee',1.5,'stroke-dasharray="3 4" opacity=".8"');
+ const hs=[];AX.forEach(([k,n,c])=>[1,-1].forEach(d=>{const t=proj(add(p,f[n],L*d));if(!back(t))hs.push({k,c,d,t})}));
  hs.sort((a,b)=>b.t[2]-a.t[2]);
  hs.forEach(({k,c,d,t})=>{const on=drag&&drag.k===k&&drag.d===d;
   q+=ln(o,t,c,2)+`<circle cx="${t[0]}" cy="${t[1]}" r="${on?11:8}" fill="${d>0?c:'#17131a'}" stroke="${c}" stroke-width="2.5"/><circle class="h" data-k="${k}" data-d="${d}" cx="${t[0]}" cy="${t[1]}" r="17" fill="transparent"/>`});
  const dx=e[0]-o[0],dy=e[1]-o[1],n=Math.hypot(dx,dy);
- if(n>3){const ux=dx/n,uy=dy/n;q+=ln(o,[e[0]-ux*8,e[1]-uy*8],'#fff',4)+`<path fill="#fff" d="M${e[0]+ux*4} ${e[1]+uy*4}L${e[0]-ux*10-uy*7} ${e[1]-uy*10+ux*7}L${e[0]-ux*10+uy*7} ${e[1]-uy*10-ux*7}Z"/>`}
+ if(n>3&&!back(e)){const ux=dx/n,uy=dy/n;q+=ln(o,[e[0]-ux*8,e[1]-uy*8],'#fff',4)+`<path fill="#fff" d="M${e[0]+ux*4} ${e[1]+uy*4}L${e[0]-ux*10-uy*7} ${e[1]-uy*10+ux*7}L${e[0]-ux*10+uy*7} ${e[1]-uy*10-ux*7}Z"/>`}
  q+=`<circle cx="${o[0]}" cy="${o[1]}" r="5.5" fill="#fff" stroke="#17131a" stroke-width="1.5"/>`;
- if(crashAt){const c=proj(crashAt);q+=`<path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#17131a" stroke-width="7"/><path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#ff9a8c" stroke-width="3"/>`}
+ if(crashAt&&!back(proj(crashAt))){const c=proj(crashAt);q+=`<path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#17131a" stroke-width="7"/><path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#ff9a8c" stroke-width="3"/>`}
  $('over').innerHTML=q;
 }
 $('over').addEventListener('pointerdown',ev=>{const t=ev.target;if(!t.dataset.k)return;ev.preventDefault();
@@ -513,7 +541,7 @@ $('pre').onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;const p=
 /* ---------- camera ---------- */
 function fit(dir,far){
  const d=dir?new THREE.Vector3(...dir):cam.position.clone();d.normalize();
- const r=far||P.R+S.a+clamp(hi,1,60)*(S.v>90||S.v<-90?.6:1),asp=Math.min(1,W/H);cam.position.copy(d.multiplyScalar(r*1.12/Math.sin(20*D)/asp));orb.target.set(0,0,0);orb.update();paint();
+ const r=far||P.R+S.a+clamp(hi,1,60)*(S.v>90||S.v<-90?.6:1),asp=Math.min(1,W/H);cam.position.copy(d.multiplyScalar(r*1.12/Math.sin(20*D)/asp));orb.maxDistance=Math.max(90,cam.position.length()*2.5);orb.target.set(0,0,0);orb.update();paint();
 }
 const aim=d=>mode==='day'?fitDay(d):fit(d);$('cFit').onclick=()=>aim();$('cTop').onclick=()=>aim([0,-.001,1]);$('cSide').onclick=()=>aim([0,-1,0]);
 
@@ -687,7 +715,7 @@ function drawLine(){
 function dayOver(){
  if(!sp)return $('over').innerHTML='';
  const f=DP.frame(Q.u*D+turnRate()*dT,Q.v*D),g=f.c.map((x,i)=>x+sp.a*f.up[i]),p=proj(g),c=cam.position,see=(c.x-g[0])*f.up[0]+(c.y-g[1])*f.up[1]+(c.z-g[2])*f.up[2]>0,t=proj(g.map((x,i)=>x+f.up[i]*.09*c.length()/3));
- $('over').innerHTML=`<g opacity="${see?1:.35}"><line x1="${p[0]}" y1="${p[1]}" x2="${t[0]}" y2="${t[1]}" stroke="#fff" stroke-width="2.5"/><circle cx="${p[0]}" cy="${p[1]}" r="6" fill="#fff" stroke="#17131a" stroke-width="2"/></g>`;
+ $('over').innerHTML=p[2]>1||t[2]>1?'':`<g opacity="${see?1:.35}"><line x1="${p[0]}" y1="${p[1]}" x2="${t[0]}" y2="${t[1]}" stroke="#fff" stroke-width="2.5"/><circle cx="${p[0]}" cy="${p[1]}" r="6" fill="#fff" stroke="#17131a" stroke-width="2"/></g>`;
 }
 function tick(dt){
  if(!sp)return;dT+=dt*Q.sp*TU;if(dT>span())dT=0;
