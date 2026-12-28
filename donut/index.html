@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Donut planet orbits</title>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<meta name="description" content="An interactive 3D orbit explorer for a torus-shaped (donut) planet. Pick a launch point on the surface, a height and a velocity with KSP-style drag handles, and see the resulting orbit traced around, over or through the hole. A colour map shows which launch velocities crash, orbit, thread the hole or escape. A second tab, Day and night, puts a glowing sun on an orbit, or a second, half-glowing donut linked through the hole, or a ring of several suns, or a hoop or infinity path through the hole while the planet spins, and shows which places get day, night or permanent darkness. Dark space look with a pink-iced donut planet. Also: toroidal planet simulator.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600&family=Fredoka:wght@500;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#17131a;--panel:#231d26;--line:#40364a;--ink:#fbf3ee;--soft:#c3b6bd;--ring:#c6ee55;--tube:#b9a0ff;--up:#5fd6f7;--ice:#f48fb4}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,#name,#dname{font-family:Fredoka,Figtree,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:22px;background:var(--panel);cursor:pointer}
+button:hover{border-color:var(--soft)}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+[hidden]{display:none!important}
+body{display:grid;grid-template-rows:auto minmax(0,1fr)}
+header{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;padding:8px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:19px;margin-right:auto}
+header a{color:var(--soft);min-height:44px;display:inline-flex;align-items:center}
+header a:hover{color:var(--ink)}
+header button{background:transparent;border-color:transparent}
+header button[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:600}
+@media(max-width:860px){body{display:block}header{padding:8px 16px}}
+</style></head><body>
+<header><a href="/">Aebel Shajan</a><h1>Donut planet orbits</h1><div role="tablist"><button id="tabO" role="tab" aria-selected="true">Orbits</button><button id="tabD" role="tab" aria-selected="false">Day and night</button></div></header>
+<style>
+#app{display:grid;grid-template-columns:minmax(0,1fr) 372px;height:100%}
+#view{position:relative;overflow:hidden;background:var(--bg)}
+#view canvas{position:absolute;inset:0;display:block;touch-action:none}
+#over{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+#over .h{pointer-events:all;cursor:grab;touch-action:none}
+.say{position:absolute;left:20px;top:16px;right:20px;pointer-events:none;text-shadow:0 1px 6px var(--bg)}
+#name,#dname{font-size:clamp(24px,3.4vw,38px)}
+#facts,#dfacts{color:var(--soft);margin-top:6px;max-width:60ch}
+#cams{position:absolute;left:16px;bottom:16px;display:flex;gap:8px;flex-wrap:wrap}
+#tip{position:absolute;right:16px;bottom:24px;color:var(--soft);font-size:14px;text-align:right;pointer-events:none;max-width:250px}
+@media(max-width:1100px){#tip{display:none}}
+@media(max-width:860px){#app{display:block;height:auto}#view{height:56vh;min-height:340px;position:sticky;top:0;z-index:2;border-bottom:1px solid var(--line)}.say{left:16px;top:10px}#facts,#dfacts{font-size:14px}}
+</style>
+<div id="app">
+<main id="view">
+ <svg id="over" aria-hidden="true"></svg>
+ <div id="say" class="say"><div id="name" aria-live="polite">Loading</div><div id="facts"></div></div>
+ <div id="dsay" class="say" hidden><div id="dname" aria-live="polite"></div><div id="dfacts"></div></div>
+ <div id="cams"><button id="cFit">Fit orbit</button><button id="cTop">Top</button><button id="cSide">Side</button></div>
+ <div id="tip">Click the planet to move the launch point. Pull a coloured handle to change velocity; hold Shift for fine control.</div>
+</main>
+<style>
+#ctl{overflow-y:auto;background:var(--panel);padding:20px}
+#octl,#dctl{display:grid;gap:26px;align-content:start}
+#ctl h2{font-size:19px;margin-bottom:10px}
+#ctl button{background:transparent}
+#pre{display:flex;flex-wrap:wrap;gap:8px}
+#pre button[aria-pressed=true]{background:var(--ice);color:#2b1420;border-color:var(--ice);font-weight:600}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 92px 38px;align-items:center;column-gap:8px;margin-top:8px}
+.row label{grid-column:1/-1;font-size:15px}
+.row label::before{content:"";display:inline-block;width:10px;height:10px;border-radius:5px;background:var(--c);margin-right:7px}
+.row label.p::before{display:none}
+.row span{font-size:14px;color:var(--soft)}
+input[type=number]{width:100%;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 8px;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;height:40px;margin:0;accent-color:var(--c,var(--ice));cursor:pointer}
+canvas.pad{width:100%;display:block;border-radius:8px;cursor:crosshair;touch-action:none}
+.ax{display:flex;justify-content:space-between;font-size:14px;color:var(--soft);margin-top:4px}
+.btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+p.n{margin:0 0 10px;color:var(--soft);font-size:15px}
+#key{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin-top:10px;font-size:14px}
+#key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:7px;vertical-align:-1px}
+@media(max-width:860px){#ctl{overflow:visible;padding:20px 16px 40px}}
+@media(min-width:600px) and (max-width:860px){#octl,#dctl{grid-template-columns:1fr 1fr}#sPre{grid-column:1/-1}}
+</style>
+<aside id="ctl">
+<div id="octl">
+ <section id="sPre"><h2>Orbits to try</h2><div id="pre"></div></section>
+ <section><h2>Launch point</h2>
+  <canvas id="pad" class="pad" height="170" aria-label="Unrolled surface map. Drag to choose the launch point."></canvas>
+  <div class="ax"><span>Around the ring, 0 to 360°</span><span>Top and bottom edges: hole</span></div>
+  <div class="row"><label class="p" for="u">Angle around the ring</label><input id="uR" type="range" min="0" max="360" step="1" aria-label="Angle around the ring"><input id="u" type="number" min="0" max="360" step="1"><span>°</span></div>
+  <div class="row"><label class="p" for="v">Angle around the tube (0 outer edge, 90 top, 180 hole)</label><input id="vR" type="range" min="-180" max="180" step="1" aria-label="Angle around the tube"><input id="v" type="number" min="-180" max="180" step="1"><span>°</span></div>
+  <div class="row"><label class="p" for="h">Height above ground</label><input id="hR" type="range" min="0" max="1000" step="1" aria-label="Height"><input id="h" type="number" min="0" max="20000" step="10"><span>km</span></div>
+ </section>
+ <section><h2>What each velocity does</h2><p class="n">Every dot is a launch from this point, followed for 48 hours. Click one to fly it.</p>
+  <canvas id="map" class="pad" aria-label="Map of outcomes by launch velocity. Click to choose a velocity."></canvas>
+  <div class="ax"><span id="mx"></span><span id="ms"></span></div><div id="key"></div>
+ </section>
+ <section><h2>Velocity</h2><p class="n" id="spd"></p>
+  <div class="row" style="--c:var(--ring)"><label for="vr">Around the ring</label><input id="vrR" type="range" min="-12" max="12" step=".01" aria-label="Velocity around the ring"><input id="vr" type="number" step=".01"><span>km/s</span></div>
+  <div class="row" style="--c:var(--tube)"><label for="vt">Around the tube</label><input id="vtR" type="range" min="-12" max="12" step=".01" aria-label="Velocity around the tube"><input id="vt" type="number" step=".01"><span>km/s</span></div>
+  <div class="row" style="--c:var(--up)"><label for="vu">Straight up</label><input id="vuR" type="range" min="-12" max="12" step=".01" aria-label="Velocity straight up"><input id="vu" type="number" step=".01"><span>km/s</span></div>
+  <div class="btns"><button id="dn">Speed −1%</button><button id="upb">Speed +1%</button><button id="zero">Zero</button></div>
+ </section>
+ <section><h2>Planet and trace</h2>
+  <div class="row"><label class="p" for="a">Tube radius (ring radius is 6,000 km)</label><input id="aR" type="range" min="1000" max="4500" step="50" aria-label="Tube radius"><input id="a" type="number" min="1000" max="4500" step="50"><span>km</span></div>
+  <div class="row"><label class="p" for="T">Time traced</label><input id="TR" type="range" min="1" max="200" step="1" aria-label="Time traced"><input id="T" type="number" min="1" max="200" step="1"><span>h</span></div>
+  <p class="n" id="mass" style="margin-top:12px"></p>
+ </section>
+</div>
+<style>
+#dctl section{min-width:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+#ctl .chips button[aria-pressed=true]{background:#ffd46b;color:#2b2010;border-color:#ffd46b;font-weight:600}
+#dgrad{height:10px;border-radius:5px;margin-top:8px}
+#dcmp{display:grid;gap:4px}
+#ctl #dcmp button{display:grid;grid-template-columns:100px minmax(0,1fr) 42px 42px;gap:8px;align-items:center;border:0;border-radius:8px;padding:0 8px;text-align:left;font-size:15px}
+#ctl #dcmp button[aria-pressed=true]{background:var(--line)}
+#dcmp .b{display:flex;height:16px;border-radius:4px;overflow:hidden;background:var(--bg)}
+#dcmp .b i{height:100%}
+#dcmp em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:14px;margin-bottom:8px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<div id="dctl" hidden>
+ <section><h2>Sun's orbit</h2><div id="dorb" class="chips"></div><p class="n" id="dnote" style="margin-top:10px"></p>
+  <div id="dteam" hidden>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dtn">Number of suns</label><input id="dtnR" type="range" min="1" max="8" step="1" aria-label="Number of suns"><input id="dtn" type="number" min="1" max="8" step="1"><span></span></div>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dtp">Length of one day and night</label><input id="dtpR" type="range" min="4" max="24" step="1" aria-label="Length of one day and night"><input id="dtp" type="number" min="4" max="24" step="1"><span>h</span></div>
+  </div>
+  <div id="ddonut" hidden>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dqp">Sun donut turns every 24 hours (0 is still)</label><input id="dqpR" type="range" min="0" max="6" step="0.25" aria-label="Sun donut turns every 24 hours (0 is still)"><input id="dqp" type="number" min="0" max="6" step="0.25"><span></span></div>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dqg">How much of it glows</label><input id="dqgR" type="range" min="10" max="75" step="5" aria-label="How much of it glows"><input id="dqg" type="number" min="10" max="75" step="5"><span>%</span></div>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dqr">Sun donut ring radius</label><input id="dqrR" type="range" min="3000" max="8500" step="100" aria-label="Sun donut ring radius"><input id="dqr" type="number" min="3000" max="8500" step="100"><span>km</span></div>
+   <div class="row" style="--c:#ffd46b"><label class="p" for="dqk">Sun donut tube radius</label><input id="dqkR" type="range" min="200" max="1200" step="50" aria-label="Sun donut tube radius"><input id="dqk" type="number" min="200" max="1200" step="50"><span>km</span></div>
+  </div>
+  <div id="dspin" hidden>
+  <div class="row" style="--c:#ffd46b"><label class="p" for="dha">Planet tube radius</label><input id="dhaR" type="range" min="1000" max="4500" step="50" aria-label="Planet tube radius"><input id="dha" type="number" min="1000" max="4500" step="50"><span>km</span></div>
+   <div class="row"><label class="p" for="dhwR">Planet spin, turns every 24 hours</label><input id="dhwR" type="range" min="0" max="12" step=".25"><b id="dhw"></b><span></span></div>
+  </div>
+  <div id="dhoop" hidden>
+  <div class="row" style="--c:#ffd46b"><label class="p" for="dhp">Time for one full lap</label><input id="dhpR" type="range" min="1" max="48" step="0.25" aria-label="Time for one full lap"><input id="dhp" type="number" min="1" max="48" step="0.25"><span>h</span></div>
+  <div class="row" style="--c:#ffd46b"><label class="p" for="dhh">Sun height above the ground</label><input id="dhhR" type="range" min="300" max="3600" step="50" aria-label="Sun height above the ground"><input id="dhh" type="number" min="300" max="3600" step="50"><span>km</span></div>
+  </div></section>
+ <section><h2>Time</h2>
+  <div class="row"><label class="p" for="dtime">Hours since the start</label><input id="dtime" type="range" min="0" max="48" step=".01"><b id="dclock"></b><span></span></div>
+  <div class="chips"><button id="dplay">Pause</button><button data-sp=".2">Slow</button><button data-sp=".6">Normal</button><button data-sp="2">Fast</button></div>
+ </section>
+ <section><h2>Light across the surface</h2>
+  <div class="chips" id="dview" style="margin-bottom:10px"><button data-v="day">Daylight</button><button data-v="heat">Strength</button><button data-v="now">Right now</button></div>
+  <canvas id="dmap" class="pad" aria-label="Unrolled map of sunlight. Drag to choose a place to stand."></canvas>
+  <div id="dgrad"></div><div class="ax"><span id="dg0"></span><span id="dg1"></span></div>
+ </section>
+ <section><h2 id="dwhere">Standing here</h2><p class="n" id="dspot"></p>
+  <canvas id="dline" class="pad" style="cursor:default" aria-label="Sunlight over 24 hours at the chosen place"></canvas>
+  <div class="ax"><span id="dl0"></span><span>Height: sunlight strength</span><span id="dl1"></span></div>
+ </section>
+ <section><h2>Sun and spin</h2>
+  <div class="row" style="--c:#ffd46b"><label for="ds">Sun radius</label><input id="dsR" type="range" min="50" max="1500" step="10" aria-label="Sun radius"><input id="ds" type="number" min="50" max="1500" step="10"><span>km</span></div>
+  <div class="row"><label class="p" for="dw">Planet spin, turns every 24 hours</label><input id="dwR" type="range" min="0" max="12" step=".25" aria-label="Planet spin"><input id="dw" type="number" min="0" max="12" step=".25"><span></span></div>
+  <p class="n" style="margin-top:12px">The sun is treated as weightless, so except on Linked sun donut, Ring of suns, Hoop and Infinity it follows the same paths as a ship. A heavy sun would drag the planet around.</p>
+ </section>
+ <section><h2>Which orbit lights it best?</h2>
+  <p class="n">Share of the surface, with your sun size and planet spin. Regular: how much of it has evenly spaced sunrises, with daylight for a quarter to three quarters of the time. Even: how much gets between half and double the average sunlight.</p>
+  <div class="key"><span><i style="background:#5b4a86"></i>Never day</span><span><i style="background:#f3a26b"></i>Day and night</span><span><i style="background:#fff0b3"></i>Never night</span></div>
+  <div class="ax" style="justify-content:flex-end;gap:8px;padding-right:4px"><span>Regular</span><span>Even</span></div>
+  <div id="dcmp"></div>
+  <p class="n" style="margin-top:10px">Coil and Knot only work round a thin planet, with a 1,000 km tube. Linked sun donut, Ring of suns, Hoop and Infinity use the planet tube you set. The others use 2,400 km.</p>
+ </section>
+</div>
+</aside></div>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/LineSegmentsGeometry.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/LineGeometry.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/LineMaterial.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/LineSegments2.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/Line2.js"></script>
+<script>
+// Units: length Mm (1000 km), speed km/s, so one time unit is 1000 s.
+function makePhysics(){
+  const R=6, RHO=5500, G=6.6743e-11;
+  // Complete elliptic integrals K and E by arithmetic-geometric mean; m = k^2
+  let K=0,E=0;
+  function ell(m){
+    let a=1,b=Math.sqrt(1-m),s=m/2,p=1;
+    for(let i=0;i<9;i++){const c=(a-b)/2;if(c<1e-9)break;const t=(a+b)/2;b=Math.sqrt(a*b);a=t;s+=p*c*c;p*=2}
+    K=Math.PI/(2*a);E=K*(1-s);
+  }
+  // Potential (per unit GM) of a thin ring of radius r at height h
+  function ringPot(r,h,rho,z){
+    const q=(rho+r)**2+(z-h)**2;ell(4*rho*r/q);return -2*K/(Math.PI*Math.sqrt(q));
+  }
+  // Gauss-Legendre nodes on [0,1]
+  function gauss(n){
+    const o=[];
+    for(let i=0;i<n;i++){let x=Math.cos(Math.PI*(i+.75)/(n+.5)),d;
+      for(let k=0;k<50;k++){let p=1,q=0;for(let j=0;j<n;j++){const t=((2*j+1)*x*p-j*q)/(j+1);q=p;p=t}d=n*(x*p-q)/(x*x-1);x-=p/d}
+      o.push([(x+1)/2,1/((1-x*x)*d*d)])}
+    return o;
+  }
+  // True potential of the solid torus: sum over many rings filling the tube
+  function solidPot(a,rho,z){
+    let s=0,w=0;
+    for(const[x,g]of gauss(10))for(let j=0;j<64;j++){
+      const t=(j+.5)*Math.PI/32,r=R+a*x*Math.cos(t),m=g*x*r;s+=m*ringPot(r,a*x*Math.sin(t),rho,z);w+=m}
+    return s/w;
+  }
+  // Outside the planet, a handful of weighted rings inside the tube gives the same field.
+  // Their weights are fitted to the solid torus, so stepping an orbit stays cheap.
+  function build(a){
+    const n=6,rr=a*.45,src=[];
+    for(let i=0;i<=n;i++){const t=i*Math.PI/n;src.push([R+rr*Math.cos(t),rr*Math.sin(t)])}
+    const N=src.length,M=Array.from({length:N},()=>new Float64Array(N+1));
+    for(let i=0;i<40;i++)for(const f of[1.06,1.6]){
+      const t=(i+.5)*Math.PI/40,rho=Math.abs(R+f*a*Math.cos(t)),z=f*a*Math.sin(t);
+      const b=src.map(([r,h])=>(ringPot(r,h,rho,z)+ringPot(r,-h,rho,z))/2),y=solidPot(a,rho,z);
+      for(let p=0;p<N;p++){for(let q=0;q<N;q++)M[p][q]+=b[p]*b[q];M[p][N]+=b[p]*y}
+    }
+    for(let p=0;p<N;p++){let k=p;for(let i=p;i<N;i++)if(Math.abs(M[i][p])>Math.abs(M[k][p]))k=i;[M[p],M[k]]=[M[k],M[p]];
+      for(let i=0;i<N;i++)if(i!==p){const f=M[i][p]/M[p][p];for(let q=p;q<=N;q++)M[i][q]-=f*M[p][q]}}
+    const rings=[];
+    src.forEach(([r,h],i)=>{const w=M[i][N]/M[i][i];if(i===0||i===n)rings.push([r,0,w]);else rings.push([r,h,w/2],[r,-h,w/2])});
+    const mass=RHO*2*Math.PI**2*R*a*a*1e18, GM=G*mass/1e12;
+    return {a,rings,GM,mass};
+  }
+  let W=null,Fr=0,Fz=0;
+  const use=a=>(W&&W.a===a?W:(W=build(a)));
+  function pot(rho,z){let s=0;for(const[r,h,w]of W.rings)s+=w*ringPot(r,h,rho,z);return s*W.GM}
+  function force(rho,z){
+    Fr=0;Fz=0;
+    for(let i=0;i<W.rings.length;i++){
+      const g=W.rings[i],r=g[0],dz=z-g[1],q=(rho+r)*(rho+r)+dz*dz,p=(rho-r)*(rho-r)+dz*dz;
+      ell(4*rho*r/q);const c=g[2]*2/(Math.PI*Math.sqrt(q));
+      Fz-=c*dz*E/p;
+      if(rho>1e-7)Fr-=c/(2*rho)*(K-(r*r-rho*rho+dz*dz)/p*E);
+    }
+    Fr*=W.GM;Fz*=W.GM;
+  }
+  function deriv(s,o){
+    const rho=Math.hypot(s[0],s[1]);force(rho,s[2]);const f=rho>1e-7?Fr/rho:0;
+    o[0]=s[3];o[1]=s[4];o[2]=s[5];o[3]=f*s[0];o[4]=f*s[1];o[5]=Fz;
+  }
+  // Launch point: u = angle round the ring, v = angle round the tube, h = height
+  function frame(u,v){
+    const cu=Math.cos(u),su=Math.sin(u),cv=Math.cos(v),sv=Math.sin(v);
+    return{up:[cv*cu,cv*su,sv],ring:[-su,cu,0],tube:[-sv*cu,-sv*su,cv],c:[R*cu,R*su,0]};
+  }
+  function start(o){
+    const f=frame(o.u,o.v),s=[];
+    for(let i=0;i<3;i++){s[i]=f.c[i]+(W.a+o.h)*f.up[i];s[i+3]=o.vr*f.ring[i]+o.vt*f.tube[i]+o.vu*f.up[i]}
+    return s;
+  }
+  // Straight up from the inside of the hole eventually meets the far side of the ring
+  function maxHeight(v,a){
+    const c=Math.cos(v),d=a*a-4*R*R*Math.sin(v)**2;
+    return c<0&&d>=0?-2*R*c-Math.sqrt(d)-a:Infinity;
+  }
+  const alt=s=>Math.hypot(Math.hypot(s[0],s[1])-R,s[2])-W.a;
+  const energy=s=>pot(Math.hypot(s[0],s[1]),s[2])+(s[3]**2+s[4]**2+s[5]**2)/2;
+  const A=[[1/5],[3/40,9/40],[44/45,-56/15,32/9],[19372/6561,-25360/2187,64448/6561,-212/729],[9017/3168,-355/33,46732/5247,49/176,-5103/18656],[35/384,0,500/1113,125/192,-2187/6784,11/84]];
+  const EE=[71/57600,0,-71/16695,71/1920,-17253/339200,22/525,-1/40];
+  // Dormand-Prince 5(4) with adaptive steps. emit(state, time) receives points along the path.
+  function fly(o,T,tol,emit){
+    use(o.a);
+    let s=start(o),t=0,dt=.02,n=0;const E0=energy(s),k=Array.from({length:7},()=>new Float64Array(6));
+    const y=new Float64Array(6),m=new Float64Array(6);
+    let lo=alt(s),hi=lo,lap=0,loop=0,hole=0,end='stay',zmax=Math.abs(s[2]);
+    if(emit)emit(s,0);
+    deriv(s,k[0]);
+    if(o.h<1e-6&&o.vu<=1e-9){let g=0;const f=frame(o.u,o.v);for(let i=0;i<3;i++)g+=k[0][i+3]*f.up[i];
+      // on the ground: does the surface curve away faster than the ship falls?
+      const c=Math.cos(o.v);if(o.vu<0||g+o.vt**2/W.a+o.vr**2*c/(R+W.a*c)<=0)return{end:'crash',t:0,lo:0,hi:0,lap,loop,hole,E0,zmax,s}}
+    const herm=(x,d,o)=>{const x2=x*x,x3=x2*x,a=2*x3-3*x2+1,b=x3-2*x2+x,c=3*x2-2*x3,e=x3-x2;
+      for(let i=0;i<3;i++)o[i]=a*s[i]+b*d*s[i+3]+c*y[i]+e*d*y[i+3];return o};
+    let px=s[0],py=s[1],pz=s[2];
+    const track=q=>{ // returns true when the point is under ground
+      const r0=Math.hypot(px,py),r1=Math.hypot(q[0],q[1]);
+      lap+=Math.atan2(px*q[1]-py*q[0],px*q[0]+py*q[1]);
+      const a0=r0-R,a1=r1-R;loop+=Math.atan2(a0*q[2]-pz*a1,a0*a1+pz*q[2]);
+      if((pz<0)!==(q[2]<0)&&(r0+r1)/2<R)hole++;
+      const h=alt(q);if(h<lo)lo=h;if(h>hi)hi=h;if(Math.abs(q[2])>zmax)zmax=Math.abs(q[2]);
+      px=q[0];py=q[1];pz=q[2];return h<-1e-9;
+    };
+    while(t<T&&n++<60000){
+      if(t+dt>T)dt=T-t;
+      for(let j=0;j<6;j++){for(let i=0;i<6;i++){let q=0;for(let l=0;l<=j;l++)q+=A[j][l]*k[l][i];y[i]=s[i]+dt*q}deriv(y,k[j+1])}
+      let er=0;for(let i=0;i<6;i++){let q=0;for(let l=0;l<7;l++)q+=EE[l]*k[l][i];er=Math.max(er,Math.abs(dt*q))}
+      if(er>tol){dt*=Math.max(.2,.9*(tol/er)**.2);continue}
+      // points inside the step, spaced by how far the path turns
+      const v0=Math.hypot(s[3],s[4],s[5]),v1=Math.hypot(y[3],y[4],y[5]);
+      const turn=Math.acos(Math.max(-1,Math.min(1,(s[3]*y[3]+s[4]*y[4]+s[5]*y[5])/(v0*v1+1e-12))));
+      const sub=Math.min(24,Math.max(2,Math.ceil(turn/(emit?.06:.2)),emit?Math.ceil(v0*dt/3):0));let hit=0;
+      for(let i=1;i<=sub;i++){
+        const q=i===sub?y:herm(i/sub,dt,m);
+        if(alt(q)<0){let a=(i-1)/sub,b=i/sub;for(let c=0;c<26;c++){const x=(a+b)/2;alt(herm(x,dt,m))<0?b=x:a=x}
+          herm(a,dt,m);track(m);if(emit)emit(m,t+a*dt);lo=0;t+=a*dt;hit=1;break}
+        track(q);if(emit)emit(q,t+i/sub*dt);
+      }
+      if(hit){end='crash';break}
+      t+=dt;for(let i=0;i<6;i++){s[i]=y[i];k[0][i]=k[6][i]}
+      const d=Math.hypot(s[0],s[1],s[2]);
+      if(d>60&&E0>0&&s[0]*s[3]+s[1]*s[4]+s[2]*s[5]>0){end='escape';break}
+      dt*=Math.min(4,.9*(tol/(er+1e-16))**.2);
+    }
+    lap=Math.abs(lap)/(2*Math.PI);loop=Math.abs(loop)/(2*Math.PI);
+    if(end==='stay')end=hole===0?'around':loop>.6*hole?'loop':'weave';
+    return{end,t,lo,hi,lap,loop,hole,E0,zmax,s};
+  }
+  const escapeSpeed=o=>{use(o.a);const s=start({...o,vr:0,vt:0,vu:0});return Math.sqrt(-2*pot(Math.hypot(s[0],s[1]),s[2]))};
+  const gravity=o=>{use(o.a);const s=start(o);force(Math.hypot(s[0],s[1]),s[2]);return Math.hypot(Fr,Fz)};
+  return{R,use,pot,solidPot,force:(r,z)=>(force(r,z),[Fr,Fz]),energy,fly,frame,start,maxHeight,escapeSpeed,gravity};
+}
+// Sunlight on the torus. Needs a physics object for the orbit itself.
+function makeLight(P){
+  const R=P.R;
+  // Infinity path, like a crossed belt: an arc round the tube on one side, straight through the
+  // middle of the hole, an arc round the tube on the far side, and back. f counts laps.
+  function eight(q,f){
+    const b=Math.acos(q/R),L=Math.sqrt(R*R-q*q),A=q*(Math.PI-b),H=2*A+2*L,x=(f%1+1)%1*2,side=x<1?1:-1,s=x%1*H;let r,z;
+    if(s<A){r=R+q*Math.cos(s/q);z=q*Math.sin(s/q)}
+    else if(s<A+2*L){const k=1-(s-A)/L;r=k*(R-q*Math.cos(b));z=k*q*Math.sin(b)}
+    else{const w=(H-s)/q;r=-(R+q*Math.cos(w));z=-q*Math.sin(w)}
+    return[side*r,z];
+  }
+  // Sun positions at even time steps (dt), planet not spinning
+  function path(o,T,dt){
+    if(o.team){ // several suns share one loop, spaced evenly round the ring and moving in step.
+      // The loop is stretched outward, slow outside and quick through the hole. Shape and pacing
+      // were found by searching for the most regular days on a still planet with a 2,400 km tube.
+      const xyz=[],n=Math.floor(T/dt)+1;let lo=1e9,hi=0;
+      for(let i=0;i<n;i++){const x=2*Math.PI*i*dt/o.hoop,w=x-.66*Math.sin(x)+.11*Math.sin(2*x),r=6.52+5.9*Math.cos(w),z=4.65*Math.sin(w),h=Math.hypot(r-R,z)-o.a;
+        lo=Math.min(lo,h);hi=Math.max(hi,h);xyz.push(r*Math.cos(o.u),r*Math.sin(o.u),z)}
+      return{xyz,n,dt,end:'stay',t:T,lo,hi};
+    }
+    if(o.hoop){ // not gravity: a steady circle through the hole and round the tube, one lap per o.hoop
+      const xyz=[],n=Math.floor(T/dt)+1,q=o.a+o.h;
+      for(let i=0;i<n;i++){let r,z;if(o.eight)[r,z]=eight(q,i*dt/o.hoop);else{const w=2*Math.PI*i*dt/o.hoop;r=R+q*Math.cos(w);z=q*Math.sin(w)}xyz.push(r*Math.cos(o.u),r*Math.sin(o.u),z)}
+      return{xyz,n,dt,end:'stay',t:T,lo:o.h,hi:o.eight?Math.max(o.h,R-o.a):o.h};
+    }
+    const out=[];let p=null,pt=0,k=0;
+    const r=P.fly(o,T,1e-8,(q,t)=>{while(k*dt<=t){const f=p&&t>pt?(k*dt-pt)/(t-pt):0;for(let i=0;i<3;i++)out.push(p?p[i]+f*(q[i]-p[i]):q[i]);k++}p=[q[0],q[1],q[2]];pt=t});
+    return{xyz:out,n:out.length/3,dt,end:r.end,t:r.t,lo:r.lo,hi:r.hi};
+  }
+  // Sunlight per unit area at surface angles u,v from a sun of radius s at x,y,z.
+  // Zero at night: below the horizon, or hidden behind another part of the ring.
+  function sunAt(a,u,v,x,y,z,s){
+    const cu=Math.cos(u),su=Math.sin(u),cv=Math.cos(v),sv=Math.sin(v),nx=cv*cu,ny=cv*su,q=R+a*cv;
+    const px=q*cu,py=q*su,pz=a*sv,dx=x-px,dy=y-py,dz=z-pz,d=Math.sqrt(dx*dx+dy*dy+dz*dz),c=(dx*nx+dy*ny+dz*sv)/d;
+    if(c<=0)return 0;
+    const ex=dx/d,ey=dy/d,ez=dz/d,k=s/d;let t=.03,m=1;
+    for(let i=0;i<48&&t<d-s;i++){
+      const X=px+ex*t,Y=py+ey*t,Z=pz+ez*t,w=Math.sqrt(X*X+Y*Y)-R,h=Math.sqrt(w*w+Z*Z)-a;
+      if(h<.0004)return 0;const b=h/(k*t);if(b<m)m=b;t+=Math.max(h,.01);
+      if(Z*ez>0&&Math.abs(Z)>a)break;
+    }
+    return c*m/(d*d);
+  }
+  // How long to follow the sun: a whole number of its laps, so no place is favoured by where the
+  // count stops. At least 3 laps where that fits in 200 hours. Paths that never repeat get 48 hours.
+  function follow(o,turn){
+    const T0=172.8,most=720,axis=!o.hoop&&!o.vr&&!o.vu&&Math.abs(R+(o.a+o.h)*Math.cos(o.v))<.01&&Math.abs(Math.sin(o.v))<1e-6;
+    if(turn&&!axis)return T0;
+    let p=0;if(o.hoop)p=o.hoop;else{
+      const dt=.036,s=path(o,axis?most:T0,dt),q=s.xyz;if(s.end==='crash'||s.end==='escape')return T0;
+      let far=0;const d=i=>Math.hypot(q[3*i]-q[0],q[3*i+1]-q[1],q[3*i+2]-q[2]);for(let i=0;i<s.n;i++)far=Math.max(far,d(i));
+      for(let i=9;i<s.n-1;i++)if(d(i)<.03*far&&d(i)<=d(i-1)&&d(i)<d(i+1)&&(q[3]-q[0])*(q[3*i+3]-q[3*i])+(q[4]-q[1])*(q[3*i+4]-q[3*i+1])+(q[5]-q[2])*(q[3*i+5]-q[3*i+2])>0){p=i*dt;break}
+    }
+    if(!p||p>most)return T0;
+    let k=Math.max(3,Math.floor(T0/p));while(k*p>most)k--;return k*p;
+  }
+  // Every light source, given where the first one is: one sun, a ring of suns round the planet,
+  // or the glowing part of a sun donut, stood in for by 8 lamps along the arc.
+  function lamps(o,x,y,z){
+    if(o.team)return Array.from({length:o.team},(_,k)=>{const w=k*2*Math.PI/o.team,c=Math.cos(w),e=Math.sin(w);return[x*c-y*e,x*e+y*c,z]});
+    if(o.donut){const c=Math.cos(o.u),e=Math.sin(o.u),q=o.a+o.h,w=Math.atan2(z,x*c+y*e-R);
+      return Array.from({length:8},(_,k)=>{const f=w+((k+.5)/8-.5)*2*Math.PI*o.glow,r=R+q*Math.cos(f);return[r*c,r*e,q*Math.sin(f)]})}
+    return[[x,y,z]];
+  }
+  const lightAt=(a,u,v,ps,s)=>{let g=0;for(const p of ps)g+=sunAt(a,u,v,p[0],p[1],p[2],s);return g};
+  // Daylight share and mean sunlight over the whole surface. turn = planet rotation per time unit.
+  function survey(sun,a,s,turn,o={},NU=36,NV=28){
+    const was=new Int8Array(NU*NV).fill(-1),rise=Array.from({length:NU*NV},()=>[]);
+    const day=new Float32Array(NU*NV),heat=new Float32Array(NU*NV);
+    for(let i=0;i<sun.n;i++){const w=-turn*i*sun.dt,c=Math.cos(w),e=Math.sin(w),ps=lamps(o,sun.xyz[3*i],sun.xyz[3*i+1],sun.xyz[3*i+2]).map(([X,Y,Z])=>[X*c-Y*e,X*e+Y*c,Z]);
+      for(let j=0;j<NV;j++)for(let l=0;l<NU;l++){const Z=j*NU+l,g=lightAt(a,(l+.5)/NU*2*Math.PI,Math.PI-(j+.5)/NV*2*Math.PI,ps,s);if(g>0){day[Z]++;heat[Z]+=g;if(was[Z]===0)rise[Z].push(i);was[Z]=1}else was[Z]=0;}}
+    let A=0,m=0,dark=0,lit=0,d=0;const ws=[];
+    for(let j=0;j<NV;j++){const w=R+a*Math.cos(Math.PI-(j+.5)/NV*2*Math.PI);for(let l=0;l<NU;l++){const q=j*NU+l;day[q]/=sun.n;heat[q]/=sun.n;A+=w;m+=w*heat[q];d+=w*day[q];if(day[q]<.01)dark+=w;if(day[q]>.99)lit+=w;ws.push([q,w])}}
+    m/=A;for(let q=0;q<heat.length;q++)heat[q]/=m;
+    // share of the surface within half to double the average sunlight
+    let ok=0;for(const[q,w]of ws)if(heat[q]>=.5&&heat[q]<=2)ok+=w;
+    // regular: sunrises evenly spaced (within a tenth), and daylight between a quarter and three quarters of the time
+    let reg=0;for(const[q,w]of ws){const c=rise[q],gap=c.slice(1).map((x,i)=>x-c[i]),av=gap.reduce((x,y)=>x+y,0)/gap.length;
+      if(gap.length&&Math.max(...gap)-Math.min(...gap)<=.1*av+2&&day[q]>=.25&&day[q]<=.75&&Math.abs(c.length*av-sun.n)<=1.6*av)reg+=w}
+    return{regular:reg/A,NU,NV,day,heat,mean:m,dark:dark/A,lit:lit/A,light:d/A,mild:ok/A,max:Math.max(...heat),min:Math.min(...heat)};
+  }
+  return{path,follow,sunAt,lamps,lightAt,survey};
+}
+</script><script>
+{
+const P=makePhysics(),D=Math.PI/180,$=i=>document.getElementById(i);
+const KIND={crash:['#a4524a','Crashes'],escape:['#85808f','Escapes'],around:['#ffd46b','Stays outside'],loop:['#ff8552','Loops the tube'],weave:['#74e3bd','Weaves the hole']};
+const AX=[['vr','ring','#c6ee55'],['vt','tube','#b9a0ff'],['vu','up','#5fd6f7']];
+// name, tube radius, tube angle, height, ring speed, tube speed, hours  (Mm and km/s)
+const PRE=[['Coil',1,0,.6,1.18076,1.36494,60],['Knot',1,0,1,1.07569,1.29399,72],['Equator',2.4,0,3,0,0,24],['Over the poles',2.4,0,8,0,4,72],['Tilted',2.4,0,6,4,2,48],
+ ['Round the tube',2.4,0,3.6,0,2.17557,48],['Corkscrew',2.4,0,3.6,1,2.05747,72],['Hole bobbing',2.4,180,3.6,0,-6.5,24],['Hole flower',2.4,180,2,1,-6.5,72],['Slow doom',2.4,0,2.5,0,2.49941,80]];
+{const p=PRE[2];P.use(2.4);p[4]=Math.sqrt(-P.force(11.4,0)[0]*11.4)}
+let S={u:300,v:0,h:.6,vr:1.18076,vt:1.36494,vu:0,a:1,T:60,pre:0};
+const phys=(s=S)=>({a:s.a,u:s.u*D,v:s.v*D,h:s.h,vr:s.vr,vt:s.vt,vu:s.vu});
+
+/* ---------- scene ---------- */
+const view=$('view'),scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.05,6000);
+const gl=new THREE.WebGLRenderer({antialias:true});gl.setPixelRatio(Math.min(devicePixelRatio,2));gl.setClearColor('#17131a');view.prepend(gl.domElement);
+cam.up.set(0,0,1);cam.position.set(9,-19,13);
+const orb=new THREE.OrbitControls(cam,gl.domElement);orb.enablePan=false;orb.minDistance=4;orb.maxDistance=1500;
+scene.add(new THREE.HemisphereLight('#fff2ea','#6a4660',.75));
+const sun=new THREE.DirectionalLight('#fff4e0',.75);sun.position.set(12,-14,20);scene.add(sun);
+{const p=[];for(let i=0;i<900;i++){const v=new THREE.Vector3().setFromSphericalCoords(1,Math.acos(2*Math.random()-1),6.283*Math.random()).multiplyScalar(3000);p.push(v.x,v.y,v.z)}
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));scene.add(new THREE.Points(g,new THREE.PointsMaterial({color:'#cbbfd0',size:1.6,sizeAttenuation:false})))}
+// Icing texture: x runs round the ring, y runs round the tube
+const tex=document.createElement('canvas');tex.width=2048;tex.height=512;
+{const c=tex.getContext('2d'),W=2048,H=512,Y=d=>H*(1-d/360);
+ c.fillStyle='#d9a066';c.fillRect(0,0,W,H);c.fillStyle='#f48fb4';c.beginPath();
+ const wob=(x,s)=>9*Math.sin(x/W*2*Math.PI*11+s)+6*Math.sin(x/W*2*Math.PI*17+2*s);
+ for(let x=0;x<=W;x+=4)c.lineTo(x,Y(18+wob(x,0)));for(let x=W;x>=0;x-=4)c.lineTo(x,Y(160+wob(x,2)));c.fill();
+ let r=7;const rnd=()=>(r=r*16807%2147483647)/2147483647,col=['#fff6e9','#7fd8e8','#ffe07a','#c04a7a','#b8e07a'];c.lineWidth=5;c.lineCap='round';
+ for(let i=0;i<330;i++){const x=rnd()*W,y=Y(38+rnd()*104),t=rnd()*6.3;c.strokeStyle=col[i%5];c.beginPath();c.moveTo(x,y);c.lineTo(x+13*Math.cos(t),y+7*Math.sin(t));c.stroke()}
+ c.strokeStyle='rgba(60,20,40,.22)';c.lineWidth=1.5;for(let i=0;i<24;i++){c.beginPath();c.moveTo(i*W/24,0);c.lineTo(i*W/24,H);c.stroke()}
+ for(let i=0;i<12;i++){c.beginPath();c.moveTo(0,i*H/12);c.lineTo(W,i*H/12);c.stroke()}}
+const map=new THREE.CanvasTexture(tex);map.wrapS=map.wrapT=THREE.RepeatWrapping;map.anisotropy=8;
+const planet=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({map,roughness:.65}));scene.add(planet);
+const stdMat=planet.material;let builtA=0,mode='orbits';
+const shape=a=>{if(builtA!==a){builtA=a;planet.geometry.dispose();planet.geometry=new THREE.TorusGeometry(P.R,a,56,180)}};
+// The orbit is drawn twice: solid where visible, faint where the planet hides it
+const mat=(o)=>new THREE.LineMaterial({vertexColors:true,...o});
+const m1=mat({linewidth:2.4}),m2=mat({linewidth:1.6,transparent:true,opacity:.22,depthTest:false,depthWrite:false});
+const l1=new THREE.Line2(new THREE.LineGeometry(),m1),l2=new THREE.Line2(l1.geometry,m2);l1.frustumCulled=l2.frustumCulled=false;l2.renderOrder=2;scene.add(l1,l2);
+let W=1,H=1,queued=0;
+const paint=()=>{if(!queued){queued=1;requestAnimationFrame(()=>{queued=0;gl.render(scene,cam);mode==='day'?dayOver():overlay()})}};
+orb.addEventListener('change',paint);
+
+/* ---------- handles ---------- */
+const proj=p=>{const v=new THREE.Vector3(...p).project(cam);return[(v.x+1)*W/2,(1-v.y)*H/2,v.z]};
+const add=(p,d,k)=>p.map((x,i)=>x+d[i]*k);
+let crashAt=null,drag=null;
+function overlay(){
+ const s=P.start(phys()),p=s.slice(0,3),vel=s.slice(3),f=P.frame(S.u*D,S.v*D),o=proj(p),dist=cam.position.distanceTo(new THREE.Vector3(...p)),L=dist*.115;
+ const g=proj(add(p,f.up,-S.h)),e=proj(add(p,vel,dist*.035));let q='';
+ const ln=(a,b,c,w,x='')=>`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${w}" ${x}/>`;
+ q+=ln(o,g,'#fbf3ee',1.5,'stroke-dasharray="3 4" opacity=".8"');
+ const hs=[];AX.forEach(([k,n,c])=>[1,-1].forEach(d=>{const t=proj(add(p,f[n],L*d));hs.push({k,c,d,t})}));
+ hs.sort((a,b)=>b.t[2]-a.t[2]);
+ hs.forEach(({k,c,d,t})=>{const on=drag&&drag.k===k&&drag.d===d;
+  q+=ln(o,t,c,2)+`<circle cx="${t[0]}" cy="${t[1]}" r="${on?11:8}" fill="${d>0?c:'#17131a'}" stroke="${c}" stroke-width="2.5"/><circle class="h" data-k="${k}" data-d="${d}" cx="${t[0]}" cy="${t[1]}" r="17" fill="transparent"/>`});
+ const dx=e[0]-o[0],dy=e[1]-o[1],n=Math.hypot(dx,dy);
+ if(n>3){const ux=dx/n,uy=dy/n;q+=ln(o,[e[0]-ux*8,e[1]-uy*8],'#fff',4)+`<path fill="#fff" d="M${e[0]+ux*4} ${e[1]+uy*4}L${e[0]-ux*10-uy*7} ${e[1]-uy*10+ux*7}L${e[0]-ux*10+uy*7} ${e[1]-uy*10-ux*7}Z"/>`}
+ q+=`<circle cx="${o[0]}" cy="${o[1]}" r="5.5" fill="#fff" stroke="#17131a" stroke-width="1.5"/>`;
+ if(crashAt){const c=proj(crashAt);q+=`<path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#17131a" stroke-width="7"/><path d="M${c[0]-7} ${c[1]-7}l14 14m0-14l-14 14" stroke="#ff9a8c" stroke-width="3"/>`}
+ $('over').innerHTML=q;
+}
+$('over').addEventListener('pointerdown',ev=>{const t=ev.target;if(!t.dataset.k)return;ev.preventDefault();
+ const p=P.start(phys()).slice(0,3),k=t.dataset.k,d=+t.dataset.d,o=proj(p),x=+t.getAttribute('cx')-o[0],y=+t.getAttribute('cy')-o[1],n=Math.hypot(x,y);
+ drag={k,d,x:n>8?x/n:0,y:n>8?y/n:-1,px:ev.clientX,py:ev.clientY,id:ev.pointerId};$('over').setPointerCapture(ev.pointerId)});
+$('over').addEventListener('pointermove',ev=>{if(!drag||ev.pointerId!==drag.id)return;
+ const m=(ev.clientX-drag.px)*drag.x+(ev.clientY-drag.py)*drag.y;drag.px=ev.clientX;drag.py=ev.clientY;set({[drag.k]:S[drag.k]+m*drag.d*(ev.shiftKey?.001:.01)},1)});
+for(const e of['pointerup','pointercancel'])$('over').addEventListener(e,()=>{if(drag){drag=null;set({})}});
+{let d=null;const c=gl.domElement;c.addEventListener('pointerdown',e=>d=[e.clientX,e.clientY]);
+ c.addEventListener('pointerup',e=>{if(!d||Math.hypot(e.clientX-d[0],e.clientY-d[1])>4)return;
+  const b=c.getBoundingClientRect(),r=new THREE.Raycaster();r.setFromCamera(new THREE.Vector2((e.clientX-b.left)/W*2-1,1-(e.clientY-b.top)/H*2),cam);
+  const h=r.intersectObject(planet)[0];if(h){const q=h.point;if(mode==='day'){stand(((Math.atan2(q.y,q.x)-turnRate()*dT)/D%360+360)%360,Math.atan2(q.z,Math.hypot(q.x,q.y)-P.R)/D);return}set({u:(Math.atan2(q.y,q.x)/D+360)%360,v:Math.atan2(q.z,Math.hypot(q.x,q.y)-P.R)/D})}})}
+
+/* ---------- state and trace ---------- */
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),km=x=>Math.round(x*1000).toLocaleString('en-GB');
+const hrs=t=>{const h=t/3.6;return h<1?Math.round(h*60)+' min':h<10?h.toFixed(1)+' hours':Math.round(h)+' hours'};
+let live=0,need=0,track=[],hi=5,kind='around';
+function set(o,isLive=0){
+ const keepPre='pre' in o;Object.assign(S,o);if(!keepPre&&Object.keys(o).some(k=>!'uT'.includes(k)))S.pre=-1;
+ S.a=clamp(S.a,1,4.5);S.v=clamp(S.v,-180,180);S.u=clamp(S.u,0,360);S.T=clamp(S.T,1,200);
+ S.h=clamp(S.h,0,Math.min(20,P.maxHeight(S.v*D,S.a)));for(const k of['vr','vt','vu'])S[k]=clamp(S[k],-12,12);
+ live=isLive;if(!need){need=1;requestAnimationFrame(()=>{need=0;update()})}
+}
+function update(){
+ const w=P.use(S.a),o=phys();
+ if(mode==='orbits')shape(S.a);
+ const pts=[];track=[];let i=0;
+ const r=P.fly(o,Math.min(S.T*3.6,live?90:1e9),live?1e-6:1e-8,q=>{pts.push(q[0],q[1],q[2])});
+ crashAt=r.end==='crash'&&r.t>0?pts.slice(-3):null;hi=r.hi;kind=r.end;
+ if(pts.length<6)pts.push(pts[0],pts[1],pts[2]);
+ const n=pts.length/3,c=new THREE.Color(kind==='crash'?'#f07a68':KIND[kind][0]),col=new Float32Array(n*3);
+ for(i=0;i<n;i++){const k=1-.55*i/n;col[3*i]=c.r*k;col[3*i+1]=c.g*k;col[3*i+2]=c.b*k}
+ l1.geometry.dispose();l1.geometry=l2.geometry=new THREE.LineGeometry();{const rp=new Float32Array(n*3),rc=new Float32Array(n*3);for(i=0;i<n;i++)for(let j=0;j<3;j++){rp[3*i+j]=pts[3*(n-1-i)+j];rc[3*i+j]=col[3*(n-1-i)+j]} // start of the trace drawn last, on top
+  l1.geometry.setPositions(rp);l1.geometry.setColors(rc)}
+ for(i=0;i<Math.min(n,6000);i++){const x=pts[3*i],y=pts[3*i+1];track.push((Math.atan2(y,x)/2/Math.PI+1)%1,.5-Math.atan2(pts[3*i+2],Math.hypot(x,y)-P.R)/2/Math.PI)}
+ // words
+ const flat=r.zmax<1e-6;
+ $('name').textContent=kind==='crash'?(r.t?`Crashes after ${hrs(r.t)}`:'Never leaves the ground'):kind==='escape'?'Escapes for good':kind==='loop'?'Loops the tube':kind==='weave'?'Weaves through the hole':flat?'Orbits the equator':'Orbits outside the ring';
+ const bits=[];if(r.t){bits.push(kind==='crash'?`Peak height ${km(r.hi)} km`:kind==='escape'?`Closest ${km(r.lo)} km`:`Height ${km(r.lo)} to ${km(r.hi)} km`);
+  if(r.lap>=.05&&S.vr)bits.push(`${r.lap.toFixed(1)} laps round the axis`);if(r.hole)bits.push(`${r.hole} pass${r.hole>1?'es':''} through the hole`);if(kind!=='crash'&&kind!=='escape')bits.push(`${hrs(r.t)} traced`)}
+ $('facts').textContent=bits.join(', ')+(r.t&&bits.length?'.':'');
+ const v=Math.hypot(S.vr,S.vt,S.vu),es=P.escapeSpeed(o);
+ $('spd').textContent=`${v.toFixed(2)} km/s, ${Math.round(v/es*100)}% of the ${es.toFixed(2)} km/s needed to escape from here.`;
+ const g=x=>P.gravity({...o,h:0,v:x}).toFixed(1);
+ $('mass').textContent=`Solid rock at 5,500 kg/m³, ${(w.mass/5.972e24).toFixed(2)} Earth masses. Surface gravity: ${g(0)} m/s² on the outer edge, ${g(Math.PI/2)} on top, ${g(Math.PI)} in the hole.`;
+ // controls
+ const put=(id,x,rx)=>{if(document.activeElement!==$(id))$(id).value=x;$(id+'R').value=rx};
+ put('u',Math.round(S.u),S.u);put('v',Math.round(S.v),S.v);put('h',Math.round(S.h*1000),Math.sqrt(S.h/20)*1000);
+ for(const k of['vr','vt','vu'])put(k,+S[k].toFixed(3),S[k]);put('a',Math.round(S.a*1000),S.a*1000);put('T',S.T,S.T);
+ [...$('pre').children].forEach((b,j)=>b.setAttribute('aria-pressed',j===S.pre));
+ drawPad();paint();askMap(es);
+ if(!live)try{localStorage.setItem('donut-orbits',JSON.stringify(S))}catch(e){}
+}
+const LINK={u:x=>x,v:x=>x,h:x=>x/1000,vr:x=>x,vt:x=>x,vu:x=>x,a:x=>x/1000,T:x=>x};
+for(const k in LINK){
+ $(k).addEventListener('input',e=>{const x=parseFloat(e.target.value);if(isFinite(x))set({[k]:LINK[k](x)})});
+ $(k).addEventListener('blur',()=>set({T:S.T}));
+ $(k+'R').addEventListener('input',e=>{const x=+e.target.value;set({[k]:k==='h'?20*(x/1000)**2:LINK[k](x)},1)});
+ $(k+'R').addEventListener('change',()=>set({T:S.T}));
+}
+const mul=f=>set({vr:S.vr*f,vt:S.vt*f,vu:S.vu*f});
+$('dn').onclick=()=>mul(.99);$('upb').onclick=()=>mul(1.01);$('zero').onclick=()=>set({vr:0,vt:0,vu:0});
+$('pre').innerHTML=PRE.map((p,i)=>`<button data-i="${i}">${p[0]}</button>`).join('');
+$('pre').onclick=e=>{const i=e.target.dataset.i;if(i===undefined)return;const p=PRE[i];set({u:300,a:p[1],v:p[2],h:p[3],vr:p[4],vt:p[5],vu:0,T:p[6],pre:+i});requestAnimationFrame(()=>requestAnimationFrame(()=>fit()))};
+
+/* ---------- camera ---------- */
+function fit(dir,far){
+ const d=dir?new THREE.Vector3(...dir):cam.position.clone();d.normalize();
+ const r=far||P.R+S.a+clamp(hi,1,60)*(S.v>90||S.v<-90?.6:1),asp=Math.min(1,W/H);cam.position.copy(d.multiplyScalar(r*1.12/Math.sin(20*D)/asp));orb.target.set(0,0,0);orb.update();paint();
+}
+const aim=d=>mode==='day'?fitDay(d):fit(d);$('cFit').onclick=()=>aim();$('cTop').onclick=()=>aim([0,-.001,1]);$('cSide').onclick=()=>aim([0,-1,0]);
+
+/* ---------- surface map ---------- */
+const pad=$('pad'),px=pad.getContext('2d');
+const size=(c,h)=>{const r=Math.min(devicePixelRatio,2),w=c.clientWidth;if(c.width!==Math.round(w*r)||c.height!==Math.round(h*r)){c.width=Math.round(w*r);c.height=Math.round(h*r);c.style.height=h+'px'}c.getContext('2d').setTransform(r,0,0,r,0,0);return w};
+function drawPad(){
+ if(!pad.clientWidth)return;
+ const h=170,w=size(pad,h);px.globalAlpha=.62;px.fillStyle='#17131a';px.globalAlpha=1;px.fillRect(0,0,w,h);px.globalAlpha=.6;
+ px.drawImage(tex,0,256,2048,256,0,0,w,h/2);px.drawImage(tex,0,0,2048,256,0,h/2,w,h/2);px.globalAlpha=1;
+ for(const[c,l]of[['#17131a',3.5],[kind==='crash'?'#ffb3a6':KIND[kind][0],1.5]]){px.strokeStyle=c;px.lineWidth=l;px.beginPath();
+  for(let i=0;i<track.length;i+=2){const j=i&&Math.abs(track[i]-track[i-2])<.5&&Math.abs(track[i+1]-track[i-1])<.5;px[j?'lineTo':'moveTo'](track[i]*w,track[i+1]*h)}px.stroke()}
+ const x=S.u/360*w,y=(.5-S.v/360)*h;px.beginPath();px.arc(x,y,7,0,7);px.fillStyle='#fff';px.fill();px.lineWidth=3;px.strokeStyle='#17131a';px.stroke();
+}
+const dragOn=(c,fn,quiet)=>{let on=0;const go=(e,l)=>{const b=c.getBoundingClientRect();fn(clamp((e.clientX-b.left)/b.width,0,1),clamp((e.clientY-b.top)/b.height,0,1),l)};
+ c.addEventListener('pointerdown',e=>{on=1;c.setPointerCapture(e.pointerId);go(e,1)});c.addEventListener('pointermove',e=>on&&go(e,1));
+ for(const n of['pointerup','pointercancel'])c.addEventListener(n,()=>{if(on){on=0;if(!quiet)set({T:S.T})}})};
+dragOn(pad,(x,y,l)=>set({u:Math.round(x*360),v:Math.round((.5-y)*360)},l));
+
+/* ---------- velocity map, computed in workers ---------- */
+const N=61,M=(N-1)/2,mp=$('map'),mx=mp.getContext('2d');let job=0,key='',vmax=10,cells=[],left=0,wait=0;
+// Coarse dots first, then finer ones. Left and right halves mirror, so only one is computed.
+const order=[];for(const st of[6,3,1])for(let j=0;j<N;j++)for(let i=0;i<=M;i++)if((i%st===0&&j%st===0)&&(st===6||i%(st===3?6:3)||j%(st===3?6:3)))order.push([i,j,st]);
+const src=`${makePhysics};const P=makePhysics();let cur=0;onmessage=e=>{const{id,o,list,vmax,M}=e.data;cur=id;let k=0;const go=()=>{if(cur!==id)return;const t=Date.now(),out=[];
+while(k<list.length&&Date.now()-t<60){const[i,j,st]=list[k++],r=P.fly({...o,vr:i/M*vmax,vt:(j/M-1)*vmax},172.8,1e-5);out.push([i,j,st,r.end,r.t])}postMessage({id,out});if(k<list.length)setTimeout(go)};go()}`;
+let pool=[];try{const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));pool=Array.from({length:clamp((navigator.hardwareConcurrency||4)-1,1,4)},()=>{const w=new Worker(url);w.onmessage=e=>{if(e.data.id!==job)return;cells.push(...e.data.out);left-=e.data.out.length;drawMap()};return w})}catch(e){}
+function askMap(es){
+ const o=phys();o.u=0;const k=[S.a,S.v,S.h,S.vu].join();if(k===key){drawMap();return}
+ key=k;job++;vmax=es*1.12;cells=[];left=order.length;drawMap();clearTimeout(wait);
+ wait=setTimeout(()=>pool.forEach((w,n)=>w.postMessage({id:job,o,vmax,M,list:order.filter((_,i)=>i%pool.length===n)})),180);
+}
+function drawMap(){
+ if(!mp.clientWidth)return;
+ const w=size(mp,mp.clientWidth),c=w/N;mx.fillStyle='#17131a';mx.fillRect(0,0,w,w);
+ for(const[i,j,st,end,t]of cells.slice().sort((a,b)=>b[2]-a[2])){
+  mx.globalAlpha=end==='crash'?.35+.65*Math.min(1,t/90):1;mx.fillStyle=KIND[end][0];const s=c*st*(st>1?.9:1.04);
+  for(const x of i?[M+i,M-i]:[M]){const X=(x+.5)*c-s/2,Y=(N-1-j+.5)*c-s/2;if(st>1&&left<=0)continue;mx.clearRect(X,Y,s,s);mx.fillRect(X,Y,s,s)}}
+ if(left<=0)for(const[i,j,st,end,t]of cells)if(st>1){mx.globalAlpha=end==='crash'?.35+.65*Math.min(1,t/90):1;mx.fillStyle=KIND[end][0];const s=c*1.04;for(const x of i?[M+i,M-i]:[M])mx.fillRect((x+.5)*c-s/2,(N-1-j+.5)*c-s/2,s,s)}
+ mx.globalAlpha=1;const at=v=>(v/vmax*M+M+.5)*c;
+ mx.strokeStyle='#fbf3ee';mx.lineWidth=1;mx.setLineDash([4,4]);const re=(vmax/1.12)**2-S.vu**2;if(re>0){mx.beginPath();mx.arc(w/2,w/2,Math.sqrt(re)/vmax*M*c,0,7);mx.stroke()}mx.setLineDash([]);
+ mx.font='500 13px Figtree,sans-serif';mx.textAlign='left';const tag=(t,x,y)=>{mx.lineWidth=4;mx.strokeStyle='#17131a';mx.strokeText(t,x,y);mx.fillStyle='#fbf3ee';mx.fillText(t,x,y)};tag('Around the tube ↑',8,18);mx.textAlign='right';tag('Around the ring →',w-8,w-10);
+ const x=at(S.vr),y=w-at(S.vt);mx.beginPath();mx.arc(x,y,6.5,0,7);mx.strokeStyle='#17131a';mx.lineWidth=5;mx.stroke();mx.strokeStyle='#fff';mx.lineWidth=2.5;mx.stroke();
+ $('mx').textContent=`±${vmax.toFixed(1)} km/s, dashed: escape speed`;$('ms').textContent=!pool.length?'Unavailable here':left>0?`${Math.round(100*(1-left/order.length))}%`:'';
+}
+dragOn(mp,(x,y,l)=>set({vr:clamp((x*N-.5-M)/M,-1,1)*vmax,vt:-clamp((y*N-.5-M)/M,-1,1)*vmax},l));
+$('key').innerHTML=Object.values(KIND).map(([c,n])=>`<span><i style="background:${c}"></i>${n}</span>`).join('');
+
+
+/* ========== day and night tab ========== */
+const DP=makePhysics(),DL=makeLight(DP);
+const SUNS=[['Linked sun donut',-5],['Ring of suns',-4],['Hoop',-2],['Infinity',-3],['Hole bobbing',7],['Coil',0],['Over the poles',3],['Corkscrew',6],['Tilted',4],['Knot',1],['Hole flower',8],['Equator',2],['From Orbits tab',-1]];
+const TU=3.6; // time units per hour
+let Q={ver:6,qp:1,qr:6,qk:.6,qg:.5,tn:6,tp:24,hh:2.4,hp:5,ha:1.5,orbit:0,s:.3,turn:1,u:300,v:40,view:'day',sp:.6},dT=0,playing=!matchMedia('(prefers-reduced-motion:reduce)').matches;
+let sp=null,sunS=.3,sv=null,spotE=null,last=0,asked='';
+const dOrbit=i=>{const k=SUNS[i][1];if(k===-5)return{donut:1,hoop:Q.qp?86.4/Q.qp:1e9,glow:Q.qg,tube:Q.qk,u:300*D,v:0,a:Q.ha,h:clamp(Q.qr,Q.ha+Q.qk+.2,11.8-Q.ha-Q.qk)-Q.ha};if(k===-4)return{team:Q.tn,hoop:Q.tp*TU,u:300*D,v:0,a:Math.min(Q.ha,4),h:2.2};if(k<-1)return{hoop:Q.hp*TU,eight:k===-3,u:300*D,v:0,a:Q.ha,h:Math.min(Q.hh,DP.R*(k===-3?.97:1)-Q.ha)};if(k<0)return phys();const p=PRE[k];return{a:p[1],u:300*D,v:p[2]*D,h:p[3],vr:p[4],vt:p[5],vu:0}};
+const turnRate=()=>Q.turn*2*Math.PI/86.4;
+const dayMat=new THREE.ShaderMaterial({uniforms:{map:{value:map},P:{value:Array.from({length:8},()=>new THREE.Vector3())},n:{value:1},R:{value:6},a:{value:1},s:{value:.3},gain:{value:1}},
+ vertexShader:'varying vec2 U;varying vec3 W;void main(){U=uv;vec4 w=modelMatrix*vec4(position,1.);W=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}',
+ fragmentShader:`varying vec2 U;varying vec3 W;uniform sampler2D map;uniform vec3 P[8];uniform int n;uniform float R,a,s,gain;
+ float sd(vec3 p){return length(vec2(length(p.xy)-R,p.z))-a;}
+ void main(){vec3 q=vec3(normalize(W.xy)*R,0.),N=normalize(W-q),p=q+N*a;float E=0.;
+  for(int j=0;j<8;j++){if(j>=n)break;vec3 l=P[j]-p;float d=length(l);l/=d;float c=dot(N,l),k=s/d,m=1.,t=.03;
+  if(c>0.){for(int i=0;i<48;i++){if(t>d-s)break;float h=sd(p+l*t);if(h<.0004){m=0.;break;}m=min(m,h/(k*t));t+=max(h,.01);}}else c=0.;
+  E+=c*clamp(m,0.,1.)/(d*d);}
+  float e=1.-exp(-gain*E);vec3 T=texture2D(map,U).rgb;
+  gl_FragColor=vec4(T*(vec3(.10,.095,.17)+vec3(1.12,1.02,.86)*e),1.);}`});
+const dayGroup=new THREE.Group();dayGroup.visible=false;scene.add(dayGroup);
+const ball=new THREE.Mesh(new THREE.SphereGeometry(1,32,24),new THREE.MeshBasicMaterial({color:'#fff6cf'}));
+const glowC=document.createElement('canvas');glowC.width=glowC.height=128;{const c=glowC.getContext('2d'),g=c.createRadialGradient(64,64,0,64,64,64);g.addColorStop(0,'rgba(255,225,140,.9)');g.addColorStop(.25,'rgba(255,200,95,.38)');g.addColorStop(1,'rgba(255,180,80,0)');c.fillStyle=g;c.fillRect(0,0,128,128)}
+const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(glowC),transparent:true,depthWrite:false,blending:THREE.AdditiveBlending}));
+const dm1=new THREE.LineMaterial({color:'#ffd46b',linewidth:1.6,transparent:true,opacity:.38,depthWrite:false}),dl=new THREE.Line2(new THREE.LineGeometry(),dm1);dl.frustumCulled=false;
+dayGroup.add(ball,glow,dl);
+const extra=Array.from({length:7},()=>{const g={b:new THREE.Mesh(ball.geometry,ball.material),g:new THREE.Sprite(glow.material),l:new THREE.Line2(dl.geometry,dm1)};g.l.frustumCulled=false;dayGroup.add(g.b,g.g,g.l);return g});
+// The linked donut: a glowing arc and a dark arc, turning together on the ring's own axis
+const link=new THREE.Group(),spinner=new THREE.Group(),lit=new THREE.Mesh(new THREE.BufferGeometry(),ball.material),unlit=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:'#6d5a70',roughness:.8}));
+spinner.add(lit,unlit);link.add(spinner);dayGroup.add(link);
+{const c=Math.cos(300*D),s=Math.sin(300*D);link.matrixAutoUpdate=false;link.matrix.makeBasis(new THREE.Vector3(c,s,0),new THREE.Vector3(0,0,1),new THREE.Vector3(s,-c,0));link.matrix.setPosition(6*c,6*s,0)}
+let linkKey='';const shapeLink=o=>{const k=[o.h,o.tube,o.glow].join();if(k===linkKey)return;linkKey=k;const g=o.glow*2*Math.PI,q=o.a+o.h;for(const[m,arc,at]of[[lit,g,-g/2],[unlit,2*Math.PI-g,g/2]]){m.geometry.dispose();m.geometry=new THREE.TorusGeometry(q,o.tube,28,120,arc);m.rotation.z=at}};
+
+// Surveys run in workers, nearest need first, and are remembered
+const memo=new Map(),jobs=[];let crew=[];
+const runSurvey=j=>{const T=DL.follow(j.o,j.turn),p=DL.path(j.o,T,Math.max(j.o.team||j.o.donut?.72:.27,T/640));return p.n<20?null:DL.survey(p,j.o.a,j.o.tube||Math.min(j.s,p.end==='crash'?j.s:p.lo*.95),j.turn,j.o)};
+try{const u=URL.createObjectURL(new Blob([`${makePhysics};${makeLight};const DP=makePhysics(),DL=makeLight(DP),runSurvey=${runSurvey};onmessage=e=>postMessage({k:e.data.k,r:runSurvey(e.data)})`],{type:'text/javascript'}));
+ crew=Array.from({length:clamp((navigator.hardwareConcurrency||4)-1,1,3)},()=>{const w=new Worker(u);w.busy=0;w.onmessage=e=>{w.busy=0;memo.set(e.data.k,e.data.r);feed();surveyed()};return w})}catch(e){}
+function feed(){
+ if(!crew.length){const j=jobs.shift();if(j){memo.set(j.k,runSurvey(j));surveyed();setTimeout(feed,30)}return}
+ for(const w of crew)if(!w.busy&&jobs.length){w.busy=1;w.postMessage(jobs.shift())}
+}
+const jobFor=i=>{const o=dOrbit(i),j={o,s:Q.s,turn:turnRate()};j.k=JSON.stringify(j);return j};
+const askSurveys=()=>{jobs.length=0;const ids=[Q.orbit,...SUNS.keys()].filter((x,i,l)=>l.indexOf(x)===i);
+ for(const i of ids){const j=jobFor(i);if(!memo.has(j.k)&&!jobs.some(x=>x.k===j.k))jobs.push(j)}feed()};
+let askT=0;const pct=x=>x>0&&x<.01?'under 1%':Math.round(x*100)+'%';
+
+function dayUpdate(newOrbit){
+ if(mode!=='day')return;
+ const o=dOrbit(Q.orbit),k=JSON.stringify([o,!Q.turn]);
+ if(k!==asked){asked=k;sp=DL.path(o,DL.follow(o,turnRate()),.036);const g=[];const st=Math.max(1,Math.floor(sp.n/6000));for(let i=0;i<sp.n;i+=st)g.push(sp.xyz[3*i],sp.xyz[3*i+1],sp.xyz[3*i+2]);if(g.length<6)g.push(...g);
+  dl.geometry.dispose();dl.geometry=new THREE.LineGeometry();dl.geometry.setPositions(g);
+  let q=0;for(let i=0;i<sp.n;i+=9)q+=Math.log(Math.max(.05,Math.hypot(Math.hypot(sp.xyz[3*i],sp.xyz[3*i+1])-DP.R,sp.xyz[3*i+2])-o.a));sp.gain=(o.donut?.7:2.4)*Math.exp(2*q/Math.ceil(sp.n/9));if(newOrbit)dT=0}
+ sp.a=o.a;sp.o=o;sp.suns=o.donut?8:o.team||1;dayMat.uniforms.n.value=sp.suns;extra.forEach((x,i)=>{x.g.visible=i+1<sp.suns;x.b.visible=x.l.visible=x.g.visible&&!o.donut;x.l.geometry=dl.geometry;x.l.rotation.z=(i+1)*2*Math.PI/sp.suns});
+ ball.visible=dl.visible=!o.donut;link.visible=!!o.donut;if(o.donut)shapeLink(o);$('dteam').hidden=!o.team;$('ddonut').hidden=!o.donut;$('dspin').hidden=!o.hoop;shape(o.a);sunS=o.tube||(sp.end==='crash')?o.tube||Q.s:Math.min(Q.s,sp.lo*.95);
+ const un=dayMat.uniforms;un.a.value=o.a;un.s.value=sunS;un.gain.value=sp.gain;ball.scale.setScalar(sunS);glow.scale.setScalar(sunS*7);extra.forEach(x=>{x.b.scale.setScalar(sunS);x.g.scale.setScalar(sunS*7)});
+ $('dnote').textContent=`${Math.round(o.a*1000).toLocaleString('en-GB')} km tube. The sun stays ${km(sp.lo)} to ${km(sp.hi)} km above the ground.`+(sp.end==='crash'?` It crashes after ${hrs(sp.t)}, so time stops there.`:sunS<Q.s-1e-6?` Its radius is held at ${km(sunS)} km so it clears the surface.`:'');
+ $('dhoop').hidden=!o.hoop||!!o.team||!!o.donut;if(o.donut)$('dnote').textContent='Not real gravity: a second donut is linked through the hole and turns on its own axis. Its pale part glows and the rest is dark.';else if(o.team)$('dnote').textContent=`Not real gravity: ${sp.suns>1?sp.suns+' suns move in step':'one sun moves'} round the tube, slowly outside the ring and quickly through the hole. One lap is one day.`;else if(o.hoop)$('dnote').textContent=(o.eight?`Not real gravity: the sun is steered in an ∞, round one side of the ring, through the hole and round the other. It clears the ground by at least ${km(o.h)} km.`:`Not real gravity: the sun is steered round a perfect circle, ${km(o.h)} km above the ground, while the planet turns under it.`)+(sunS<Q.s-1e-6?` Its radius is held at ${km(sunS)} km so it clears the surface.`:'');
+ $('dhhR').max=Math.round((DP.R-Q.ha)*1000);
+ $('dtime').max=span()/TU;
+ for(const[id,x]of[['ds',Math.round(Q.s*1000)],['dw',Q.turn],['dtn',Q.tn],['dtp',Q.tp],['dqp',Q.qp],['dqg',Math.round(Q.qg*100)],['dqr',Math.round((o.donut?o.a+o.h:Q.qr)*1000)],['dqk',Math.round(Q.qk*1000)],['dhh',Math.round(Math.min(Q.hh,DP.R-Q.ha)*1000)],['dhp',Q.hp],['dha',Math.round(Q.ha*1000)]]){if(document.activeElement!==$(id))$(id).value=x;$(id+'R').value=x}
+ [...$('dorb').children].forEach((b,i)=>b.setAttribute('aria-pressed',i===Q.orbit));
+ $('dhwR').value=Q.turn;$('dhw').textContent=Q.turn;
+ clearTimeout(askT);askT=setTimeout(askSurveys,200);
+ spotCalc();surveyed();tick(0);
+ try{localStorage.setItem('donut-day',JSON.stringify(Q))}catch(e){}
+}
+const span=()=>Math.max(.036,(sp.n-1)*.036);
+const sunPos=t=>{const x=clamp(t/.036,0,sp.n-1),i=Math.min(sp.n-1,Math.floor(x)),j=Math.min(sp.n-1,i+1),f=x-i;return[0,1,2].map(c=>sp.xyz[3*i+c]*(1-f)+sp.xyz[3*j+c]*f)};
+const inPlanet=(p,t)=>{const w=-turnRate()*t,c=Math.cos(w),s=Math.sin(w);return[p[0]*c-p[1]*s,p[0]*s+p[1]*c,p[2]]};
+function surveyed(){
+ if(mode!=='day'||!sp)return;
+ sv=memo.get(jobFor(Q.orbit).k);const known=sv!==undefined;
+ if(!known){$('dname').textContent='Working out the light';$('dfacts').textContent=''}
+ else if(!sv){$('dname').textContent='This sun hits the ground';$('dfacts').textContent='Pick another orbit, or fix this one in the Orbits tab.'}
+ else{$('dname').textContent=sv.dark>=.01?`${pct(sv.dark)} of the planet never sees day`:sv.lit<.01?'Everywhere gets day and night':'Everywhere gets some day';
+  $('dfacts').textContent=(sv.lit>=.01?`${pct(sv.lit)} never sees night. `:'')+`${pct(sv.regular)} of the surface has a regular cycle. On average ${pct(sv.light)} is in daylight. The brightest place gets ${sv.max.toFixed(1)} times the average sunlight, the dimmest ${sv.min<.005?'almost none':sv.min.toFixed(2)+' times'}.`}
+ $('dcmp').innerHTML=SUNS.map(([n],i)=>{const r=memo.get(jobFor(i).k);const bar=r?[['#5b4a86',r.dark],['#f3a26b',1-r.dark-r.lit],['#fff0b3',r.lit]].map(([c,x])=>`<i style="background:${c};width:${x*100}%"></i>`).join(''):'';
+  return`<button data-i="${i}" aria-pressed="${i===Q.orbit}"><span>${n}</span><span class="b">${bar}</span><em>${r?Math.round(r.regular*100)+'%':r===null?'crash':'…'}</em><em>${r?Math.round(r.mild*100)+'%':''}</em></button>`}).join('');
+ drawLight();
+}
+// One place on the ground: sunlight at every time step
+function spotCalc(){
+ const n=sp.n,E=new Float32Array(n);let d=0,m=0;
+ for(let i=0;i<n;i++){const q=DL.lamps(sp.o,sp.xyz[3*i],sp.xyz[3*i+1],sp.xyz[3*i+2]).map(p=>inPlanet(p,i*.036));E[i]=DL.lightAt(sp.a,Q.u*D,Q.v*D,q,sunS);if(E[i]>0)d++;if(E[i]>m)m=E[i]}
+ const runs={1:[],0:[]};let c=0;for(let i=1;i<=n;i++){c++;if(i===n||(E[i]>0)!==(E[i-1]>0)){runs[+(E[i-1]>0)].push(c*.036);c=0}}
+ // first and last stretches are cut off by the window, so leave them out of the averages
+ const inner=k=>{const l=runs[k].slice();if((E[0]>0)==!!k)l.shift();if(l.length&&(E[n-1]>0)==!!k)l.pop();return l};
+ const av=l=>l.reduce((x,y)=>x+y,0)/l.length;spotE={E,max:m};
+ const w=Math.abs(Q.v),side=Q.v>0?'top':'underside',nm=w<=20?'Outer edge':w<70?`Outer slope, ${side}`:w<=110?(Q.v>0?'Top of the ring':'Underside'):w<160?`Inner slope, ${side}`:'Wall of the hole';
+ $('dwhere').textContent=nm;
+ const D1=inner(1),N1=inner(0);
+ $('dspot').textContent=d===0?'The sun never rises here.':d===n?'The sun never sets here.':`Daylight ${pct(d/n)} of the time.`+(D1.length&&N1.length?` A typical day lasts ${hrs(av(D1))}, a night ${hrs(av(N1))}. Longest night: ${hrs(Math.max(...N1))}.`:'');
+}
+const RAMP=[[29,22,48],[104,58,110],[222,112,104],[255,196,110],[255,248,220]];
+const ramp=x=>{const q=clamp(x,0,1)*4,i=Math.min(3,Math.floor(q)),f=q-i;return RAMP[i].map((c,j)=>c+(RAMP[i+1][j]-c)*f)};
+$('dgrad').style.background=`linear-gradient(90deg,${RAMP.map(c=>`rgb(${c})`).join()})`;
+const dcv=$('dmap'),dcx=dcv.getContext('2d'),small=document.createElement('canvas');
+const tagOn=(c,t,x,y,al='left')=>{c.font='500 13px Figtree,sans-serif';c.textAlign=al;c.lineWidth=4;c.strokeStyle='#17131a';c.lineJoin='round';c.strokeText(t,x,y);c.fillStyle='#fbf3ee';c.fillText(t,x,y)};
+function drawLight(){
+ if(!dcv.clientWidth||!sp)return;
+ const h=230,w=size(dcv,h),now=Q.view==='now',s=DL.lamps(sp.o,...sunPos(dT)).map(p=>inPlanet(p,dT)),NU=now?(sp.suns>1?48:72):36,NV=now?(sp.suns>1?32:48):28;
+ dcx.fillStyle='#17131a';dcx.fillRect(0,0,w,h);
+ if(now||sv){small.width=NU;small.height=NV;const c=small.getContext('2d'),im=c.createImageData(NU,NV);
+  for(let j=0;j<NV;j++)for(let i=0;i<NU;i++){const q=j*NU+i;
+   const x=now?1-Math.exp(-sp.gain*DL.lightAt(sp.a,(i+.5)/NU*2*Math.PI,Math.PI-(j+.5)/NV*2*Math.PI,s,sunS)):Q.view==='day'?sv.day[q]:sv.heat[q]>0?.5+Math.log10(sv.heat[q])/2:0;
+   const v=ramp(x);im.data.set([v[0],v[1],v[2],255],q*4)}
+  c.putImageData(im,0,0);dcx.imageSmoothingEnabled=true;dcx.drawImage(small,0,0,w,h)}
+ for(const[t,v]of[['Hole',165],['Top',90],['Outer edge',0],['Underside',-90],['Hole',-168]])tagOn(dcx,t,6,(.5-v/360)*h+4);
+ const at=(u,v)=>[(u/2/Math.PI%1+1)%1*w,(.5-v/2/Math.PI)*h];
+ for(const e of s)if(Math.hypot(e[0],e[1])>1e-3){const[x,y]=at(Math.atan2(e[1],e[0]),Math.atan2(e[2],Math.hypot(e[0],e[1])-DP.R));dcx.beginPath();dcx.arc(x,y,7,0,7);dcx.fillStyle='#ffd46b';dcx.fill();dcx.lineWidth=2.5;dcx.strokeStyle='#17131a';dcx.stroke()}
+ const[x,y]=at(Q.u*D,Q.v*D);dcx.beginPath();dcx.arc(x,y,7,0,7);dcx.strokeStyle='#17131a';dcx.lineWidth=6;dcx.stroke();dcx.strokeStyle='#fff';dcx.lineWidth=2.5;dcx.stroke();
+ const L={day:['No daylight','24 hours a day'],heat:['A tenth of average or less','10 times average'],now:['Night','Bright day']}[Q.view];$('dg0').textContent=L[0];$('dg1').textContent=L[1];
+ [...$('dview').children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===Q.view));
+}
+const lcv=$('dline'),lcx=lcv.getContext('2d');
+function drawLine(){
+ if(!lcv.clientWidth||!spotE)return;
+ const h=110,w=size(lcv,h),day=24*TU,t0=Math.floor(Math.min(dT,span()-1e-6)/day)*day,{E,max}=spotE;
+ lcx.fillStyle='#1d1630';lcx.fillRect(0,0,w,h);lcx.fillStyle='#ffd46b';lcx.beginPath();lcx.moveTo(0,h);
+ for(let x=0;x<=w;x+=.5){const i=Math.round((t0+x/w*day)/.036);lcx.lineTo(x,h-(max&&i<E.length?Math.sqrt(E[i]/max):0)*(h-12))}lcx.lineTo(w,h);lcx.fill();
+ const x=(dT-t0)/day*w;lcx.fillStyle='#fff';lcx.fillRect(x-1,0,2,h);
+ $('dl0').textContent=`${t0/TU} h`;$('dl1').textContent=`${t0/TU+24} h`;
+}
+function dayOver(){
+ if(!sp)return $('over').innerHTML='';
+ const f=DP.frame(Q.u*D+turnRate()*dT,Q.v*D),g=f.c.map((x,i)=>x+sp.a*f.up[i]),p=proj(g),c=cam.position,see=(c.x-g[0])*f.up[0]+(c.y-g[1])*f.up[1]+(c.z-g[2])*f.up[2]>0,t=proj(g.map((x,i)=>x+f.up[i]*.09*c.length()/3));
+ $('over').innerHTML=`<g opacity="${see?1:.35}"><line x1="${p[0]}" y1="${p[1]}" x2="${t[0]}" y2="${t[1]}" stroke="#fff" stroke-width="2.5"/><circle cx="${p[0]}" cy="${p[1]}" r="6" fill="#fff" stroke="#17131a" stroke-width="2"/></g>`;
+}
+function tick(dt){
+ if(!sp)return;dT+=dt*Q.sp*TU;if(dT>span())dT=0;
+ const q=sunPos(dT),ls=DL.lamps(sp.o,...q);if(sp.o.donut)spinner.rotation.z=2*Math.PI*dT/sp.o.hoop;dayMat.uniforms.P.value.forEach((v,k)=>{if(ls[k])v.set(...ls[k])});extra.forEach((x,i)=>{const p=ls[i+1];if(!p)return;x.b.position.set(...p);x.g.position.set(...p)});ball.position.set(...q);glow.position.set(...ls[0]);planet.rotation.z=turnRate()*dT;
+ $('dtime').value=dT/TU;$('dclock').textContent=(dT/TU).toFixed(1)+' h';$('dplay').textContent=playing?'Pause':'Play';
+ document.querySelectorAll('[data-sp]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.sp===Q.sp));
+ drawLight();drawLine();paint();
+}
+const loop=ms=>{if(mode!=='day'||!playing){last=0;return}tick(last?Math.min(.1,(ms-last)/1000):0);last=ms;requestAnimationFrame(loop)};
+const go=()=>{if(playing&&!last&&mode==='day'){last=performance.now();requestAnimationFrame(loop)}};
+const pick=i=>{Q.orbit=i;if(SUNS[i][1]===-4)Q.turn=0;if(SUNS[i][1]===-5&&!Q.turn)Q.turn=1;asked='';dayUpdate(1);fitDay()};
+$('dorb').innerHTML=SUNS.map(([n],i)=>`<button data-i="${i}">${n}</button>`).join('');
+$('dorb').onclick=$('dcmp').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};
+$('dhwR').addEventListener('input',e=>{Q.turn=+e.target.value;dayUpdate()});
+$('dplay').onclick=()=>{playing=!playing;tick(0);go()};
+document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{Q.sp=+b.dataset.sp;playing=true;tick(0);go()});
+$('dtime').addEventListener('input',e=>{playing=false;dT=+e.target.value*TU;tick(0)});
+$('dview').onclick=e=>{if(e.target.dataset.v){Q.view=e.target.dataset.v;drawLight()}};
+for(const[id,f]of[['ds',x=>Q.s=clamp(x,50,1500)/1000],['dw',x=>Q.turn=clamp(x,0,12)],['dtn',x=>Q.tn=Math.round(clamp(x,1,8))],['dtp',x=>Q.tp=clamp(x,4,24)],['dqp',x=>Q.qp=clamp(x,0,6)],['dqg',x=>Q.qg=clamp(x,10,75)/100],['dqr',x=>Q.qr=clamp(x,3000,8500)/1000],['dqk',x=>Q.qk=clamp(x,200,1200)/1000],['dhh',x=>Q.hh=clamp(x,300,5000)/1000],['dhp',x=>Q.hp=clamp(x,1,48)],['dha',x=>Q.ha=clamp(x,1000,4500)/1000]]){
+ for(const i of[id,id+'R'])$(i).addEventListener('input',e=>{const x=parseFloat(e.target.value);if(isFinite(x)){f(x);dayUpdate()}});$(id).addEventListener('blur',()=>dayUpdate())}
+const stand=(u,v)=>{Q.u=u;Q.v=v;spotCalc();tick(0);try{localStorage.setItem('donut-day',JSON.stringify(Q))}catch(e){}};
+dragOn(dcv,(x,y)=>stand(Math.round(x*360),Math.round((.5-y)*360)),1);
+function fitDay(dir){let m=0;for(let i=0;i<sp.n;i+=20)m=Math.max(m,Math.hypot(sp.xyz[3*i],sp.xyz[3*i+1],sp.xyz[3*i+2]));fit(dir,Math.max(DP.R+sp.a+1,Math.min(m*1.22,36)))}
+function setMode(m){
+ mode=m;const d=m==='day';$('dctl').hidden=!d;$('octl').hidden=d;$('say').hidden=d;$('dsay').hidden=!d;$('tip').hidden=d;
+ $('tabO').setAttribute('aria-selected',!d);$('tabD').setAttribute('aria-selected',d);$('cFit').textContent=d?'Fit view':'Fit orbit';$('ctl').scrollTop=0;
+ dayGroup.visible=d;l1.visible=l2.visible=!d;planet.material=d?dayMat:stdMat;
+ if(d){dayUpdate();fitDay(first?[.25,-.85,.45]:0);first=0;go()}else{planet.rotation.z=0;shape(S.a);drawPad();drawMap();fit()}
+}
+let first=1;
+const fromHash=()=>{const m=location.hash==='#day-and-night'?'day':'orbits';if(m!==mode)setMode(m)};
+$('tabO').onclick=()=>{location.hash='orbits';if(mode!=='orbits')setMode('orbits')};$('tabD').onclick=()=>{location.hash='day-and-night';if(mode!=='day')setMode('day')};
+addEventListener('hashchange',fromHash);
+
+/* ---------- start ---------- */
+const ro=new ResizeObserver(()=>{W=view.clientWidth;H=view.clientHeight;gl.setSize(W,H);cam.aspect=W/H;cam.updateProjectionMatrix();m1.resolution.set(W,H);m2.resolution.set(W,H);dm1.resolution.set(W,H);if(builtA){drawPad();drawMap();if(mode==='day')tick(0);paint()}});ro.observe(view);
+const boot=d=>{let o=d&&d.S;if(!o)try{o=JSON.parse(localStorage.getItem('donut-orbits'))}catch(e){}
+ if(o)for(const k in S)if(isFinite(o[k])&&o[k]!==null)S[k]=+o[k];
+ let q=d&&d.Q;if(!q)try{q=JSON.parse(localStorage.getItem('donut-day'))}catch(e){}
+ if(q&&q.ver!==6){q.orbit=0;q.turn=1;q.ha=1.5;q.ver=6}
+ if(q)for(const k in Q)if(typeof q[k]===typeof Q[k])Q[k]=q[k];Q.orbit=clamp(Q.orbit|0,0,SUNS.length-1);if(!['day','heat','now'].includes(Q.view))Q.view='day';
+ W=view.clientWidth;H=view.clientHeight;set({pre:S.pre});requestAnimationFrame(()=>requestAnimationFrame(()=>{fit([.02,-.85,.55]);fromHash()}))};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({S,Q}));hot?.ready?hot.ready(boot):boot(hot?.data);
+}
+</script></body></html>
