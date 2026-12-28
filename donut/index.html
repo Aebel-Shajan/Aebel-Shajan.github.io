@@ -16,15 +16,16 @@ button:hover{border-color:var(--soft)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 [hidden]{display:none!important}
-body{display:grid;grid-template-rows:auto minmax(0,1fr)}
+#shell{position:fixed;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
 header{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;padding:8px 20px;background:var(--panel);border-bottom:1px solid var(--line)}
 header h1{font-size:19px;margin-right:auto}
 header a{color:var(--soft);min-height:44px;display:inline-flex;align-items:center}
 header a:hover{color:var(--ink)}
 header button{background:transparent;border-color:transparent}
 header button[aria-selected=true]{background:var(--ink);color:var(--bg);font-weight:600}
-@media(max-width:860px){body{display:block}header{padding:8px 16px}}
+@media(max-width:860px){#shell{position:static;display:block}header{padding:8px 16px}}
 </style></head><body>
+<div id="shell">
 <header><a href="/">Aebel Shajan</a><h1>Donut planet orbits</h1><div role="tablist"><button id="tabO" role="tab" aria-selected="true">Orbits</button><button id="tabD" role="tab" aria-selected="false">Day and night</button></div></header>
 <style>
 #app{display:grid;grid-template-columns:minmax(0,1fr) 372px;height:100%}
@@ -158,6 +159,7 @@ p.n{margin:0 0 10px;color:var(--soft);font-size:15px}
  </section>
 </div>
 </aside></div>
+</div>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/lines/LineSegmentsGeometry.js"></script>
